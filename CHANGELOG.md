@@ -1,5 +1,18 @@
 # Änderungsprotokoll
 
+## 1.6.0 – 28.11.2026
+**Realistische Spielzeiten im Spieleabend-Planer.** Bisher plante der Abend mit der Angabe auf der Schachtel, die bei komplexen Spielen viel zu knapp ist (Pandemie: 45 statt eher 90–120 Minuten).
+
+- Der Planer schätzt jetzt, wie lange ein Spiel wirklich dauert, in dieser Reihenfolge: deine eigene Angabe am Spiel, die gemessene Dauer eurer Partien, eine Schätzung von Claude, sonst ein Zuschlag nach Komplexität (BoardGameGeek) mit Auf- und Abbau. Einfache Spiele bleiben nah an der Schachtel, komplexe bekommen deutlich mehr Zeit
+- **Regeln erklären**: Spiele, die für die Runde neu sind, bekommen Zeit fürs Erklären (mit Gruppe: noch nie mit ihr gespielt). Wählbar „Bei neuen Spielen“, „Immer“ oder „Nie“
+- Personenzahl und Erfahrung der Gruppe fließen ein (Gelegenheitsspielende brauchen etwas länger)
+- Ein festes Hauptspiel bekommt seine echte Dauer; passt es nicht ins Zeitfenster, zeigt der Plan, um wie viel es länger wird
+- Jeder Baustein zeigt, woher die Zeit kommt und wie viel Erklären enthalten ist („inkl. 20 Min. Regeln erklären · Schätzung von Claude · Schachtel 45 Min.“)
+- **Eure Zeiten lernen**: Bei „Heute gespielt“ lässt sich antippen, wie lange ihr gespielt habt. „Am Tisch“ misst die Zeit ab dem ersten Zug oder Punkt und trägt sie beim „Spiel beenden“ mit ein
+- **Eigene Angabe**: Im Bearbeiten-Fenster „So lange spielen wir wirklich (Min.)“, hat Vorrang vor allen Schätzungen
+- **Spielzeiten von Claude schätzen lassen** (Reiter „Abend“): Text-Auftrag an die Claude-App für bis zu 20 Spiele, ohne Fotos und ohne Zusatzkosten. Auch neue Erkennungen fragen die realistische Dauer mit ab
+- In der Ansicht eines Spiels steht neben der Schachtel-Dauer die realistische Dauer mit Herkunft und Erklärzeit. „Was spiele ich heute?“ nutzt ebenfalls die realistische Dauer
+
 ## 1.5.0 – 28.11.2026
 Neu in der Seitenleiste: **Abend** und **Am Tisch** (auf dem iPhone in der unteren Leiste, Einstellungen unter „Mehr“).
 

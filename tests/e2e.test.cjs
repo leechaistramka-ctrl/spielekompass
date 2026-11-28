@@ -722,7 +722,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     });
 
     await test('Spieleabend: Plan füllt das Zeitfenster, Hauptspiel bleibt fest, anderes wählen, ins Protokoll', async () => {
-      const main = (await col('games')).find((g) => (g.durationMax || 0) >= 45 && g.playersMax >= 4) || first;
+      // Hauptspiel, das realistisch ins Fenster passt (Risiko mit bis zu 4 Std. würde es sprengen)
+      const main = (await col('games')).find((g) => (g.durationMax || 0) >= 45 && (g.durationMax || 0) <= 90 && g.playersMax >= 4) || first;
       await pp.goto(BASE + '#/abend');
       await pp.waitForSelector('[data-plan-form]');
       await pp.selectOption('[data-main]', main.id);
@@ -748,6 +749,91 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await pp.waitForFunction((n) => window.__leeway.store.state.collections.plays.length > n, before);
       const plays = (await col('plays')).filter((p) => p.eveningId === ev.id);
       assert(plays.length === ids.length, `Erwartet ${ids.length} Einträge, gefunden ${plays.length}`);
+    });
+
+    await test('Realistische Spielzeit: Zuschlag nach Komplexität, Erklärzeit, gemessene und eigene Dauer', async () => {
+      const r = await pp.evaluate(async () => {
+        const m = await import('./js/components/play-data.js');
+        const pandemie = { id: 'x1', title: 'Pandemie', durationMin: 45, durationMax: 45, weight: 2.41, playersMin: 2, playersMax: 4, mechanics: ['kooperativ'] };
+        const time = { id: 'x2', title: 'T.I.M.E Stories', durationMin: 90, durationMax: 90, weight: 2.2, playersMin: 2, playersMax: 4, mechanics: ['kooperativ'] };
+        const light = { id: 'x3', title: 'Leicht', durationMin: 15, durationMax: 15, weight: 1.1, mechanics: ['party'] };
+        const measured = m.measuredDurations([{ gameId: 'x1', minutes: 100 }, { gameId: 'x1', minutes: 120 }, { gameId: 'x1', minutes: 2 }]);
+        return {
+          p: m.estimateDuration(pandemie, { players: 4 }),
+          pNew: m.estimateDuration(pandemie, { players: 4, isNew: true }),
+          t: m.estimateDuration(time, { players: 4, isNew: true }).minutes,
+          l: m.estimateDuration(light, { players: 4 }).minutes,
+          meas: m.estimateDuration(pandemie, { players: 4, measured }),
+          claude: m.estimateDuration({ ...pandemie, realMinutes: 100, explainMinutes: 15 }, { players: 4, isNew: true }),
+          own: m.estimateDuration({ ...pandemie, realMinutes: 100, ownMinutes: 75 }, { players: 4, measured }),
+        };
+      });
+      assert(r.p.minutes >= 85 && r.p.minutes <= 120 && r.p.source === 'formel', 'Pandemie unrealistisch: ' + r.p.minutes);
+      assert(r.pNew.explain >= 15 && r.pNew.minutes > r.p.minutes, 'Keine Erklärzeit');
+      assert(r.t >= 160 && r.t <= 200, 'T.I.M.E Stories nicht um 3 Std.: ' + r.t);
+      assert(r.l <= 20, 'Leichtes Spiel zu lang: ' + r.l);
+      assert(r.meas.source === 'gemessen' && r.meas.minutes === 110 && r.meas.count === 2, 'Gemessene Dauer falsch: ' + JSON.stringify(r.meas));
+      assert(r.claude.source === 'claude' && r.claude.minutes === 115, 'Claude-Schätzung falsch: ' + JSON.stringify(r.claude));
+      assert(r.own.source === 'eigen' && r.own.minutes === 75, 'Eigene Angabe hat keinen Vorrang');
+    });
+
+    await test('Spieleabend: langes Hauptspiel bekommt echte Dauer mit Erklären, Hinweis zur Herkunft, Warnung bei Überlänge', async () => {
+      const risk = (await col('games')).find((g) => g.title === 'Risiko');
+      await pp.goto(BASE + '#/abend');
+      await pp.waitForSelector('[data-plan-form]');
+      await pp.click('[data-a="explain"][data-id="immer"]');
+      await pp.selectOption('[data-main]', risk.id);
+      await pp.click('[data-plan-form] [type="submit"]');
+      await pp.waitForSelector('.plan-slots .slot');
+      const ev = (await col('evenings')).find((e) => e.mainGameId === risk.id);
+      const hs = ev.slots.find((s) => s.kind === 'haupt');
+      assert(ev.explain === 'immer' && hs.explain > 0, 'Erklärzeit nicht eingeplant');
+      assert(hs.minutes > 200, 'Risiko wird gekürzt: ' + hs.minutes);
+      assert((await pp.textContent('.slot [data-slot-note] >> nth=0')).length > 5, 'Herkunft der Zeit fehlt');
+      assert(/über dem Zeitfenster/.test(await pp.textContent('[data-plan-end]')), 'Keine Warnung bei Überlänge');
+      await pp.click('.back');
+      await pp.click('[data-plan-form] [data-a="explain"][data-id="neu"]');
+    });
+
+    await test('Spielzeiten: Sammel-Auftrag an Claude, Antwort übernimmt nur die Zeiten; eigene Angabe im Formular', async () => {
+      await pp.goto(BASE + '#/abend');
+      await pp.waitForSelector('[data-times] [data-a="dur-batch"]');
+      await pp.click('[data-times] [data-a="dur-batch"]');
+      await pp.waitForSelector('dialog[open].sheet-batch');
+      const prompt = await pp.textContent('dialog[open] .recog-prompt pre');
+      assert(prompt.includes('"auftrag": "spielzeit"') && prompt.includes('dauer_realistisch'), 'Auftrag falsch');
+      const games = await col('games');
+      const [a, b] = games;
+      const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'spielzeit', spiele: [
+        { kennung: a.id, dauer_realistisch: 50, erklaeren: 12, titel: 'Darf nicht übernommen werden' }, { kennung: b.id, dauer_realistisch: 35 },
+      ] }) + '\n```';
+      await pp.fill('dialog[open] [data-r-answer]', answer);
+      await pp.click('dialog[open] [data-r="apply"]');
+      await pp.waitForFunction((id) => window.__leeway.store.get('games', id).realMinutes === 50, a.id);
+      const ga = (await col('games')).find((g) => g.id === a.id);
+      assert(ga.title === a.title && ga.explainMinutes === 12, 'Sammel-Auftrag hat mehr als die Zeit geändert');
+      // Eigene Angabe im Bearbeiten-Fenster
+      await pp.goto(BASE + '#/games/' + a.id);
+      await pp.waitForSelector('[data-real-time]');
+      await pp.click('[data-g="edit"]');
+      await fillDialog(pp, { ownMinutes: '70' });
+      await submitDialog(pp);
+      await pp.waitForFunction((id) => window.__leeway.store.get('games', id).ownMinutes === 70, a.id);
+      await pp.waitForSelector('[data-real-time]:has-text("von dir eingetragen")');
+    });
+
+    await test('Heute gespielt: Dauer antippen speichert die gemessene Zeit', async () => {
+      const g = (await col('games'))[2];
+      await pp.goto(BASE + '#/games/' + g.id);
+      await pp.click('[data-g="played"]');
+      await pp.waitForSelector('dialog[open].sheet-played');
+      await pp.click('dialog[open] [data-mins="45"]');
+      await pp.waitForFunction((id) => window.__leeway.store.state.collections.plays.some((p) => p.gameId === id && p.minutes === 45), g.id);
+      await pp.fill('dialog[open] [data-play-min]', '52');
+      await pp.press('dialog[open] [data-play-min]', 'Tab');
+      await pp.waitForFunction((id) => window.__leeway.store.state.collections.plays.some((p) => p.gameId === id && p.minutes === 52), g.id);
+      await pp.click('dialog[open] [data-close]');
+      await pp.waitForSelector('[data-real-time]:has-text("aus euren Partien")');
     });
 
     await test('Am Tisch: Reihenfolge, Punkte je Runde mit Summen, Wertung je Spiel, Ergebnis ins Protokoll', async () => {
@@ -778,10 +864,12 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await pp.fill('[data-cat="Städte"]', '6');
       assert((await pp.textContent('[data-cat-total]')).trim() === '14', 'Kategoriesumme falsch');
       await pp.click('[data-x="finish"]');
+      assert(await pp.isVisible('dialog[open] [data-f-min]'), 'Feld für die Spielzeit fehlt');
+      await pp.fill('dialog[open] [data-f-min]', '40');
       await pp.click('dialog[open] [data-f="log"]');
       await pp.waitForFunction(() => window.__leeway.store.state.collections.plays.some((p) => p.scores));
       const play = (await col('plays')).find((p) => p.scores);
-      assert(play.gameId === first.id && play.names.length === 3 && play.winner, 'Partie nicht vollständig eingetragen');
+      assert(play.gameId === first.id && play.names.length === 3 && play.winner && play.minutes === 40, 'Partie nicht vollständig eingetragen');
     });
 
     await test('Am Tisch: Timer startet, läuft, pausiert; drei Darstellungen', async () => {
@@ -807,7 +895,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const file = path.join(os.tmpdir(), 'spielekompass-spielen.json');
       await dl.saveAs(file);
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
-      assert(json.people?.length >= 1 && json.plays?.length >= 2 && json.evenings?.length === 1, 'Export ohne Spielen-Daten');
+      assert(json.people?.length >= 1 && json.plays?.length >= 2 && json.evenings?.length === 2, 'Export ohne Spielen-Daten');
       const { ctx: c2, page: p2 } = await newPage(browser);
       await p2.goto(BASE + '#/games');
       await p2.setInputFiles('[data-g="import"]', file);

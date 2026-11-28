@@ -80,23 +80,137 @@ export function loanDue(g, today = todayISO()) {
   return !(l.snoozeUntil && String(l.snoozeUntil) > today);
 }
 
+// ---------------------------------------------------------------- Realistische Spielzeit
+/*
+ * Die Angabe auf der Schachtel ist bei einfachen Spielen meist richtig, bei komplexen oft viel zu knapp
+ * (Pandemie: Schachtel 45 Min., in Wirklichkeit eher 90–120). Deshalb schätzt die App die echte Dauer.
+ * Reihenfolge, von verlässlich nach grob:
+ *   1. eigen     – von Hand eingetragen („So lange spielen wir wirklich“, Feld ownMinutes)
+ *   2. gemessen  – Mittelwert (Median) der Dauer aus dem eigenen Protokoll (plays[].minutes)
+ *   3. claude    – Schätzung von Claude aus Erfahrungsberichten (realMinutes, explainMinutes)
+ *   4. formel    – Schachtel × Zuschlag nach Komplexität und Mechanik, plus Auf- und Abbau
+ * Dazu kommt bei Spielen, die für die Runde neu sind, die Zeit zum Erklären der Regeln.
+ * Annahme: Die Werte 1–3 gelten für eine Runde, die die Regeln kennt, mit Aufbau.
+ */
+const CATEGORY_WEIGHT = { kinder: 1.2, familie: 1.6, kenner: 2.4, experte: 3.4 };
+const NO_SCALE = ['party', 'team', 'social-deduction', 'kommunikation'];
+const round5 = (m) => Math.max(5, Math.round(m / 5) * 5);
+const median = (list) => {
+  const a = [...list].sort((x, y) => x - y);
+  return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
+};
+
+/** Komplexität 1 bis 5: von BoardGameGeek, sonst grob aus der Spielart. */
+export const weightOf = (g) => g.weight || CATEGORY_WEIGHT[g.category] || 1.8;
+
+/** Erfahrung der Gruppe: Gelegenheitsspielende brauchen länger, Vielspielende sind schneller. */
+const EXP_FACTOR = { gelegenheit: 1.15, gemischt: 1, viel: 0.9 };
+
+/** Schachtel-Dauer passend zur Personenzahl (die Spanne wächst meist mit den Mitspielenden). */
+export function boxMinutes(g, players = null) {
+  const a = g.durationMin || g.durationMax;
+  const b = g.durationMax || g.durationMin;
+  if (!a) return null;
+  if (a === b || !players || !g.playersMin || !g.playersMax || g.playersMax <= g.playersMin) return b;
+  const t = Math.min(1, Math.max(0, (players - g.playersMin) / (g.playersMax - g.playersMin)));
+  return Math.round(a + t * (b - a));
+}
+
+/** Zuschlag auf die Schachtel: 1,0 bei ganz einfachen Spielen, etwa 1,6 bei Pandemie, gut 2 bei Expertenspielen. */
+export function boxFactor(g) {
+  let f = 1 + (weightOf(g) - 1) * 0.45;
+  if ((g.mechanics || []).includes('kooperativ')) f *= 1.1; // gemeinsames Beraten dauert
+  return f;
+}
+/** Auf- und Abbau in Minuten. */
+export const setupMinutes = (g) => Math.round(2 + (weightOf(g) - 1) * 6);
+/** Regeln erklären für neue Mitspielende in Minuten. */
+export const explainMinutesOf = (g) => g.explainMinutes || Math.round(5 + (weightOf(g) - 1) * 12);
+
+/** Mehr oder weniger Personen als bei der Messung: je Person etwa 10 % (nicht bei Party- und Teamspielen). */
+function scaleByPlayers(g, minutes, from, to) {
+  if (!from || !to || from === to || (g.mechanics || []).some((m) => NO_SCALE.includes(m))) return minutes;
+  return minutes * Math.min(1.6, Math.max(0.6, 1 + 0.1 * (to - from)));
+}
+const playersOf = (p) => (p.people || []).length + (p.names || []).length;
+
+/** Map gameId → { minutes, count, players } aus den Protokolleinträgen mit gemessener Dauer. */
+export function measuredDurations(plays) {
+  const by = new Map();
+  for (const p of plays) {
+    const m = Number(p.minutes);
+    if (!p.gameId || !Number.isFinite(m) || m < 3 || m > 1440) continue;
+    if (!by.has(p.gameId)) by.set(p.gameId, []);
+    by.get(p.gameId).push(p);
+  }
+  const map = new Map();
+  for (const [id, list] of by) {
+    const counts = list.map(playersOf).filter(Boolean);
+    map.set(id, { minutes: median(list.map((p) => Number(p.minutes))), count: list.length, players: counts.length ? Math.round(median(counts)) : null });
+  }
+  return map;
+}
+
+export const DURATION_SOURCES = {
+  eigen: 'von dir eingetragen',
+  gemessen: 'aus euren Partien',
+  claude: 'Schätzung von Claude',
+  formel: 'geschätzt aus Schachtel und Komplexität',
+  standard: 'ohne Angabe',
+};
+
+/**
+ * Realistische Dauer eines Spiels.
+ * ctx: { players, experience, measured (aus measuredDurations), isNew (true = Regeln erklären), fallback }
+ * Liefert { minutes (gesamt), play (ohne Erklären), explain, source, box, count }.
+ */
+export function estimateDuration(g, ctx = {}) {
+  const players = ctx.players || null;
+  const exp = EXP_FACTOR[ctx.experience] || 1;
+  const box = boxMinutes(g, players);
+  const ref = Math.min(g.playersMax || 99, Math.max(g.playersMin || 1, 4)); // Claude schätzt für 4 Personen
+  const m = ctx.measured?.get(g.id);
+  let play;
+  let source;
+  if (g.ownMinutes) { play = g.ownMinutes; source = 'eigen'; }
+  else if (m) { play = scaleByPlayers(g, m.minutes, m.players, players); source = 'gemessen'; }
+  else if (g.realMinutes) { play = scaleByPlayers(g, g.realMinutes, ref, players) * exp; source = 'claude'; }
+  else if (box) { play = box * boxFactor(g) * exp + setupMinutes(g); source = 'formel'; }
+  else { play = ctx.fallback || 30; source = 'standard'; }
+  play = round5(play);
+  const explain = ctx.isNew && source !== 'standard' ? round5(explainMinutesOf(g) * (exp > 1 ? 1.15 : 1)) : 0;
+  return { minutes: play + explain, play, explain, source, box, count: m?.count || 0 };
+}
+
+/** Kurzer Text „ca. 1½ Std.“ bzw. „ca. 45 Min.“. */
+export function aboutText(minutes) {
+  if (!minutes) return '';
+  if (minutes < 90) return `ca. ${minutes} Min.`;
+  const h = Math.round((minutes / 60) * 4) / 4;
+  const txt = String(Math.floor(h)) + ({ 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' }[h - Math.floor(h)] || '');
+  return `ca. ${txt} Std.`;
+}
+
 // ---------------------------------------------------------------- Passende Spiele
 const isPlayable = (g) => !!g.title && g.title !== NEW_TITLE;
 const minDuration = (g) => g.durationMin || g.durationMax || null;
-const playDuration = (g, fallback = 30) => g.durationMax || g.durationMin || fallback;
 
 /**
  * Grundprüfung für Zeit, Personen und Alter. Unbekannte Angaben gelten als passend.
  * opts: { minutes, players, youngest, includeLoaned }
  */
-export function fits(g, { minutes = null, players = null, youngest = null, includeLoaned = false } = {}) {
+export function fits(g, { minutes = null, players = null, youngest = null, includeLoaned = false, measured = null } = {}) {
   if (!isPlayable(g)) return false;
   if (!includeLoaned && g.loan) return false;
   if (players != null) {
     if (g.playersMin && players < g.playersMin) return false;
     if (g.playersMax && players > g.playersMax) return false;
   }
-  if (minutes != null && minDuration(g) && minDuration(g) > minutes) return false;
+  if (minutes != null) {
+    // Mit Protokoll: realistische Dauer (ohne Erklären), sonst die kürzeste Angabe der Schachtel.
+    const d = measured ? (minDuration(g) ? estimateDuration(g, { players, measured }).play : null) : minDuration(g);
+    if (d && d > minutes) return false;
+  }
   if (youngest != null && g.ageMin && g.ageMin > youngest) return false;
   return true;
 }
@@ -110,8 +224,8 @@ export const TONIGHT_TIMES = [
 ];
 
 /** Kandidaten für „Was spiele ich heute?“. extra: { kids, favorites, notRecent }, stats aus playStats. */
-export function tonightCandidates(games, { minutes, players, kids = false, favorites = false, notRecent = false } = {}, stats = new Map()) {
-  return games.filter((g) => fits(g, { minutes, players, youngest: kids ? 8 : null })
+export function tonightCandidates(games, { minutes, players, kids = false, favorites = false, notRecent = false } = {}, stats = new Map(), measured = new Map()) {
+  return games.filter((g) => fits(g, { minutes, players, youngest: kids ? 8 : null, measured })
     && (!favorites || (g.labels || []).includes('favorit'))
     && (!notRecent || !(stats.get(g.id)?.last) || daysSince(stats.get(g.id).last) > 60));
 }
@@ -162,22 +276,54 @@ export function slotTimes(from, slots) {
 
 const LIGHT_MECH = ['party', 'kooperativ', 'bluff', 'reaktion', 'kommunikation'];
 
+export const EXPLAIN_MODES = [
+  { id: 'neu', label: 'Bei neuen Spielen' },
+  { id: 'immer', label: 'Immer' },
+  { id: 'nie', label: 'Nie' },
+];
+
+/**
+ * Ist das Spiel für die Runde neu (Regeln erklären)?
+ * Mit Gruppe: noch nie mit dieser Gruppe gespielt. Ohne Gruppe: noch nie gespielt.
+ */
+export function isNewFor(g, ctx) {
+  if (ctx.explain === 'immer') return true;
+  if (ctx.explain === 'nie') return false;
+  if (ctx.history?.size || ctx.groupId) return !ctx.history?.has(g.id);
+  return !ctx.stats?.get(g.id);
+}
+
+/** Realistische Dauer für einen Baustein (mit Erklärzeit, falls neu). */
+export function slotEstimate(g, kind, ctx) {
+  const k = SLOT_KINDS[kind] || SLOT_KINDS.spiel;
+  return estimateDuration(g, { players: ctx.players, experience: ctx.experience, measured: ctx.measured, isNew: isNewFor(g, ctx), fallback: k.minutes });
+}
+/** Minuten, die ein Spiel im Plan bekommt. Absacker und Ankommen bleiben kurz. */
+export function slotLength(g, kind, ctx) {
+  const k = SLOT_KINDS[kind] || SLOT_KINDS.spiel;
+  if (!g) return k.minutes;
+  const d = slotEstimate(g, kind, ctx).minutes;
+  return k.light ? Math.max(15, Math.min(40, d)) : d;
+}
+
 /**
  * Bewertet ein Spiel für einen Baustein. Höher = besser, null = passt nicht.
- * ctx: { players, youngest, experience, history (Map gameId → Datum), mainGame }
+ * ctx: { players, youngest, experience, history (Map gameId → Datum), mainGame, measured, stats, explain,
+ *        slotMinutes (Wunschlänge), slotMax (höchstens) }
  */
 export function slotScore(g, kind, ctx) {
   const k = SLOT_KINDS[kind] || SLOT_KINDS.spiel;
   if (k.noGame) return null;
   const limit = ctx.slotMinutes || k.minutes;
-  if (!fits(g, { players: ctx.players, youngest: ctx.youngest, minutes: k.light ? 30 : limit })) return null;
+  if (!fits(g, { players: ctx.players, youngest: ctx.youngest })) return null;
   const maxW = (EXPERIENCE.find((e) => e.id === ctx.experience) || EXPERIENCE[1]).maxWeight;
   if (g.weight && g.weight > maxW) return null;
   let score = 10;
-  const dur = playDuration(g, k.minutes);
+  const est = slotEstimate(g, kind, ctx);
   if (k.light) {
-    if (dur > 30) return null;
-    if (g.weight && g.weight > 2.2) score -= 4;
+    if ((est.box ?? est.play) > 30 || est.play > 45) return null; // kurz laut Schachtel und auch in Wirklichkeit nicht lang
+    if (weightOf(g) > 2.2) score -= 4;
+    if (est.explain > 10) score -= 2; // langes Erklären passt nicht zum Ankommen
     if ((g.mechanics || []).some((m) => LIGHT_MECH.includes(m))) score += 3;
     if (ctx.mainGame) {
       // Anders als das Hauptspiel: andere Mechaniken bringen Abwechslung.
@@ -185,9 +331,11 @@ export function slotScore(g, kind, ctx) {
       score -= same * 1.5;
     }
   } else {
-    // Hauptspiele: die Länge soll den Baustein gut füllen.
-    score += 6 - Math.min(6, Math.abs(limit - dur) / 15);
-    if (dur < 25) score -= 5;
+    // Realistische Dauer (mit Erklären) muss hineinpassen und soll den Baustein gut füllen.
+    const max = ctx.slotMax || Math.round(limit * 1.25);
+    if (est.minutes > max) return null;
+    score += 6 - Math.min(6, Math.abs(limit - est.minutes) / 15);
+    if (est.play < 25) score -= 5;
   }
   if ((g.labels || []).includes('favorit')) score += 1.5;
   if ((g.labels || []).includes('bald')) score += 2;
@@ -218,58 +366,65 @@ export function pickForSlot(games, kind, ctx, exclude = [], rnd = Math.random) {
 }
 
 /**
- * Baut den Ablauf eines Abends.
- * opts: { from, to, players, youngest, experience, mainGameId }, history: Map gameId → Datum
- * Liefert slots: [{ kind, minutes, gameId, locked }]
+ * Baut den Ablauf eines Abends mit realistischen Spielzeiten.
+ * opts: { from, to, players, youngest, experience, mainGameId, explain }
+ * extra: { history (Map gameId → Datum), measured, stats } – oder (alt) direkt die history-Map
+ * Liefert slots: [{ kind, minutes, gameId, locked, explain }]
  */
-export function planEvening(games, opts, history = new Map(), rnd = Math.random) {
+export function planEvening(games, opts, extra = {}, rnd = Math.random) {
+  const ex = extra instanceof Map ? { history: extra } : extra;
   const total = windowMinutes(opts.from, opts.to);
-  const ctxBase = { players: opts.players, youngest: opts.youngest, experience: opts.experience, history };
+  const ctxBase = {
+    players: opts.players, youngest: opts.youngest, experience: opts.experience, explain: opts.explain || 'neu',
+    groupId: opts.groupId || null, history: ex.history || new Map(), measured: ex.measured || new Map(), stats: ex.stats || new Map(),
+  };
   const main = opts.mainGameId ? games.find((g) => g.id === opts.mainGameId) : null;
   const slots = [];
   const used = [];
   const add = (kind, minutes, game, locked = false) => {
-    slots.push({ kind, minutes, gameId: game?.id || null, locked });
+    const explain = game ? slotEstimate(game, kind, ctxBase).explain : 0;
+    slots.push({ kind, minutes, gameId: game?.id || null, locked, explain });
     if (game) used.push(game.id);
   };
   const short = total < 75;
   if (!short) {
     const first = pickForSlot(games, 'ankommen', { ...ctxBase, mainGame: main }, main ? [main.id] : [], rnd);
-    add('ankommen', first ? Math.max(15, Math.min(30, playDuration(first, 20))) : 20, first);
+    add('ankommen', first ? slotLength(first, 'ankommen', ctxBase) : 20, first);
   }
   const ankommen = slots.reduce((s, x) => s + x.minutes, 0);
   const tail = short ? 0 : 20; // Absacker
   const pause = total - ankommen - tail >= 120 ? 15 : 0;
   let room = Math.max(20, total - ankommen - tail - pause);
   if (main) {
-    const len = Math.min(room, playDuration(main, 60));
+    // Festes Hauptspiel bekommt seine echte Dauer, auch wenn es das Zeitfenster sprengt (dann warnt der Plan).
+    const len = slotLength(main, 'haupt', ctxBase);
     add('haupt', len, main, true);
     room -= len;
   } else {
     const target = room > 150 ? Math.round(room * 0.55) : room;
-    const pick = pickForSlot(games, 'haupt', { ...ctxBase, slotMinutes: target }, used, rnd);
-    const len = pick ? Math.min(room, playDuration(pick, target)) : target;
+    const pick = pickForSlot(games, 'haupt', { ...ctxBase, slotMinutes: target, slotMax: room }, used, rnd);
+    const len = pick ? slotLength(pick, 'haupt', ctxBase) : target;
     add('haupt', len, pick);
     room -= len;
   }
-  if (pause) add('pause', pause, null);
+  if (pause && room >= 0) add('pause', pause, null);
   if (room >= 35) {
-    const pick = pickForSlot(games, 'zweites', { ...ctxBase, slotMinutes: room, mainGame: main }, used, rnd);
-    const len = pick ? Math.min(room, playDuration(pick, room)) : room;
+    const pick = pickForSlot(games, 'zweites', { ...ctxBase, slotMinutes: room, slotMax: room, mainGame: main }, used, rnd);
+    const len = pick ? slotLength(pick, 'zweites', ctxBase) : room;
     add('zweites', len, pick);
     room -= len;
   }
   // Restzeit mit weiteren Spielen füllen, damit der Abend das Zeitfenster nutzt.
   for (let n = 0; room >= 30 && n < 4; n++) {
-    const pick = pickForSlot(games, 'spiel', { ...ctxBase, slotMinutes: room, mainGame: main }, used, rnd);
+    const pick = pickForSlot(games, 'spiel', { ...ctxBase, slotMinutes: room, slotMax: room, mainGame: main }, used, rnd);
     if (!pick) break;
-    const len = Math.min(room, playDuration(pick, 30));
+    const len = slotLength(pick, 'spiel', ctxBase);
     add('spiel', len, pick);
     room -= len;
   }
-  if (!short) {
+  if (!short && room > -15) {
     const last = pickForSlot(games, 'absacker', { ...ctxBase, mainGame: main }, used, rnd);
-    add('absacker', last ? Math.max(15, Math.min(30, tail + Math.max(0, room), playDuration(last, 20))) : 20, last);
+    add('absacker', last ? Math.max(15, Math.min(tail + Math.max(0, room), slotLength(last, 'absacker', ctxBase))) : 20, last);
   }
   return slots;
 }

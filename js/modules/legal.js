@@ -85,7 +85,7 @@ export const datenschutz = {
         <article class="panel legal-text">
           <h2>Das Wichtigste in Kürze</h2>
           <ul>
-            <li>Alles, was du in dieser Anwendung anlegst (Spiele und ihre Fotos, Verleih, Spielprotokoll, Spieleabende, Namen von Personen und Gruppen, Einstellungen), wird <strong>nur auf deinem Gerät</strong> gespeichert. Es wird nicht an uns übertragen und nur dann an Dritte, wenn du die optionalen Verbindungen zu BoardGameGeek oder zur Claude API selbst einschaltest (siehe Abschnitt 2).</li>
+            <li>Alles, was du in dieser Anwendung anlegst (Spiele und ihre Fotos, Verleih, Spielprotokoll mit Spieldauer, Spieleabende, Namen von Personen und Gruppen, Einstellungen), wird <strong>nur auf deinem Gerät</strong> gespeichert. Es wird nicht an uns übertragen und nur dann an Dritte, wenn du die optionalen Verbindungen zu BoardGameGeek oder zur Claude API selbst einschaltest (siehe Abschnitt 2).</li>
             <li>Es gibt <strong>kein Konto, keine Cookies, kein Tracking, keine Statistik</strong> und keine Werbung.</li>
             <li>Schriften und Bilder werden nicht von fremden Servern geladen.</li>
             <li>Beim Aufruf der Anwendung verarbeitet der Webhoster technisch notwendige Verbindungsdaten (siehe Abschnitt 3).</li>

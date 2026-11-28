@@ -5,7 +5,9 @@
  * {
  *   id, title, publisher, year,
  *   playersMin, playersMax, playersBest,   // Zahlen; playersBest als Text, z. B. "4–6"
- *   durationMin, durationMax, ageMin,      // Minuten bzw. Jahre
+ *   durationMin, durationMax, ageMin,      // Minuten bzw. Jahre (laut Schachtel bzw. BoardGameGeek)
+ *   ownMinutes,                            // eigene Angabe: so lange spielen wir wirklich (ohne Erklären)
+ *   realMinutes, explainMinutes, realAt,   // Schätzung von Claude: echte Dauer für 4 Personen, Erklärzeit
  *   category: 'kinder' | 'familie' | 'kenner' | 'experte' | '',
  *   mechanics: ['kooperativ', …], competences: ['kommunikation', …], tags: ['freie Begriffe'],
  *   description, pedagogy, notes,
@@ -275,6 +277,9 @@ export const ANSWER_MARK = 'spielekompass-antwort';
 // Antworten aus der Zeit im LEEWAY Workspace tragen noch diese Kennzeichnung.
 export const ANSWER_MARK_OLD = 'spielothek-antwort';
 
+const DURATION_RULE = 'wie lange eine Partie mit 4 Personen, die die Regeln schon kennen, in Wirklichkeit dauert, in Minuten, mit Auf- und Abbau. Nicht die Angabe der Schachtel, sondern was Spielende berichten (BoardGameGeek: geloggte Partien, Foren, Rezensionen). Bei Spielen mit Fällen, Szenarien oder Kapiteln: ein ganzer Fall bzw. ein Szenario';
+const EXPLAIN_RULE = 'wie viele Minuten das Erklären der Regeln für Neue etwa dauert';
+
 const VOCAB = () => `- kategorie: genau einer dieser Werte: ${CATEGORIES.map((c) => `${c.id} (${c.label})`).join(', ')}
 - mechaniken: die prägenden, höchstens 5, nur aus dieser Liste: ${MECHANICS.map((m) => m.id).join(', ')}
 - kompetenzen: die pädagogisch wichtigsten, die das Spiel fördert, höchstens 6, nur aus dieser Liste: ${COMPETENCES.map((c) => c.id).join(', ')}
@@ -284,11 +289,13 @@ const VOCAB = () => `- kategorie: genau einer dieser Werte: ${CATEGORIES.map((c)
 - sicherheit: hoch, mittel oder niedrig (wie sicher du bist, das richtige Spiel erkannt zu haben)
 - erklaervideo: Adresse eines deutschsprachigen Erklärvideos (Regelerklärung) auf YouTube, gern von bekannten deutschen Kanälen wie Hunter & Cron oder Spiel doch mal!. Nur eine Adresse, die du wirklich gefunden hast; sonst weglassen
 - erklaervideo_kanal: Name des Kanals (optional)
+- dauer_realistisch: ${DURATION_RULE}
+- erklaeren: ${EXPLAIN_RULE}
 - erweiterungen: alle bisher offiziell veröffentlichten Erweiterungen des Spiels (keine Fan-Erweiterungen, keine eigenständigen Nachfolger), je mit deutschem Namen, falls es eine deutsche Ausgabe gibt, BoardGameGeek-Nummer und Jahr. Gibt es keine, eine leere Liste`;
 
 const ANSWER_ITEM = `{"kennung": "…", "titel": "…", "verlag": "…", "jahr": 2015,
    "spieler_min": 2, "spieler_max": 8, "spieler_ideal": "4-6",
-   "dauer_min": 15, "dauer_max": 30, "alter_ab": 10, "komplexitaet": 1.8,
+   "dauer_min": 15, "dauer_max": 30, "dauer_realistisch": 40, "erklaeren": 10, "alter_ab": 10, "komplexitaet": 1.8,
    "bgg_id": 178900, "bgg_url": "https://boardgamegeek.com/boardgame/178900",
    "kategorie": "familie", "mechaniken": ["party"], "kompetenzen": ["kommunikation"],
    "schlagworte": [], "beschreibung": "…", "paedagogik": "…", "sicherheit": "hoch",
@@ -357,6 +364,41 @@ Unbekannte Werte lässt du weg oder setzt null. Erfinde nichts.`;
 }
 
 export const NEW_TITLE = 'Neues Spiel';
+
+// ---------------------------------------------------------------- Sammel-Auftrag Spielzeiten
+export const DUR_BATCH = 20; // so viele Spiele je Sammel-Auftrag
+
+/** Spiele ohne realistische Spielzeit (weder eigene Angabe noch Schätzung von Claude). */
+export const needsDuration = (g) => isRecognized(g) && !!g.title && g.title !== NEW_TITLE && !g.ownMinutes && !g.realMinutes;
+
+/** Text-Auftrag nur für die realistischen Spielzeiten mehrerer Spiele (ohne Fotos, kostet nichts extra). */
+export function durationPrompt(games) {
+  const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}${g.durationMin || g.durationMax ? `, Schachtel: ${durationText(g)}` : ''}`).join('\n');
+  return `Ich plane Spieleabende und brauche realistische Spielzeiten. Die Angabe auf der Schachtel ist oft zu knapp, gerade bei komplexeren Spielen (z. B. Pandemie: Schachtel 45 Minuten, in Wirklichkeit eher 90 bis 120). Bitte schätze für jedes dieser ${games.length === 1 ? 'Spiel' : `${games.length} Spiele`}:
+${list}
+
+- dauer_realistisch: ${DURATION_RULE}
+- erklaeren: ${EXPLAIN_RULE}
+- Jedes Spiel genau einmal, mit seiner Kennung. Lieber ehrlich etwas zu lang als zu kurz.
+
+Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
+\`\`\`json
+{"${ANSWER_MARK}": 1, "auftrag": "spielzeit", "spiele": [
+  {"kennung": "…", "dauer_realistisch": 90, "erklaeren": 15}
+]}
+\`\`\`
+Unbekannte Werte lässt du weg. Erfinde nichts.`;
+}
+
+/** Liest Claudes realistische Spielzeit aus einem Eintrag der Antwort. */
+function readDuration(it) {
+  const patch = {};
+  const real = toInt(it.dauer_realistisch, 1, 1440);
+  const explain = toInt(it.erklaeren, 1, 240);
+  if (real) { patch.realMinutes = real; patch.realAt = new Date().toISOString(); }
+  if (explain) patch.explainMinutes = explain;
+  return patch;
+}
 
 // ---------------------------------------------------------------- Sammel-Auftrag Erweiterungen
 export const EXP_BATCH = 15; // so viele Spiele je Sammel-Auftrag (kleiner = Antwort reißt nicht ab)
@@ -495,6 +537,7 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
   const items = Array.isArray(data) ? data : Array.isArray(data?.spiele) ? data.spiele : data && typeof data === 'object' ? [data] : [];
   if (!items.length) throw new Error('In der Antwort sind keine Spiele enthalten.');
   const onlyExpansions = data?.auftrag === 'erweiterungen';
+  const onlyDuration = data?.auftrag === 'spielzeit';
   const used = new Set();
   const result = [];
   items.forEach((it, n) => {
@@ -504,6 +547,12 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
     if (!id && !strict && ids[n] && !used.has(ids[n])) id = ids[n];
     if (!id || used.has(id)) return;
     used.add(id);
+    if (onlyDuration) {
+      // Sammel-Auftrag: nur die realistische Spielzeit, sonst bleibt alles unverändert.
+      const patch = readDuration(it);
+      if (Object.keys(patch).length) result.push({ id, patch, onlyPatch: true });
+      return;
+    }
     if (onlyExpansions) {
       // Sammel-Auftrag: nur die Erweiterungen eintragen, alles andere am Spiel bleibt unverändert.
       if (!Array.isArray(it.erweiterungen)) return;
@@ -535,6 +584,7 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
       tags: tags.length ? tags : undefined,
       description: text(it.beschreibung),
       pedagogy: text(it.paedagogik),
+      ...readDuration(it),
     };
     const weight = Number.parseFloat(it.komplexitaet);
     if (Number.isFinite(weight) && weight >= 1 && weight <= 5) patch.weight = Math.round(weight * 100) / 100;
