@@ -13,6 +13,7 @@ import { coverHTML, hydrateCovers } from './game-ui.js';
 import { playersText, durationText, ageText } from './game-data.js';
 import {
   sortPeople, LOAN_REMIND, DEFAULT_REMIND, playStats, daysSince, agoText, TONIGHT_TIMES, tonightCandidates, pickRandom,
+  measuredDurations, estimateDuration, aboutText,
 } from './play-data.js';
 
 // ================================================================= Personen und Gruppen
@@ -119,6 +120,7 @@ export async function returnLoan(store, game) {
 }
 
 // ================================================================= Heute gespielt
+const PLAY_MINUTES = [15, 30, 45, 60, 90, 120, 150, 180, 240];
 /** Trägt ein Spiel sofort ins Protokoll ein und öffnet danach (optional) „Wer war dabei?“. */
 export async function playedToday(store, game, { ask = true } = {}) {
   const play = await store.create('plays', { gameId: game.id, date: todayISO(), people: [], names: [] });
@@ -136,7 +138,12 @@ export function openPlayedDialog(store, playId, { justCreated = false } = {}) {
     subtitle: `${game?.title || 'Spiel'} · ${play.date === todayISO() ? 'heute' : play.date.split('-').reverse().join('.')}`,
     className: 'sheet-played',
     bodyHTML: `<p class="field-label">Wer war dabei? <span class="muted small">(optional)</span></p>
-      <div data-people></div>`,
+      <div data-people></div>
+      <p class="field-label">Wie lange habt ihr gespielt? <span class="muted small">(optional, mit Aufbau, ohne Erklären)</span></p>
+      <div class="chips wrap" data-play-mins>${PLAY_MINUTES.map((m) => `<button type="button" class="chip" data-mins="${m}" aria-pressed="${play.minutes === m}">${esc(aboutText(m).replace('ca. ', ''))}</button>`).join('')}</div>
+      <label class="field play-mins-own"><span class="field-label">oder genau (Min.)</span>
+        <input type="number" inputmode="numeric" min="0" max="1440" name="minutes" data-play-min value="${play.minutes && !PLAY_MINUTES.includes(play.minutes) ? play.minutes : ''}"></label>
+      <p class="hint small">Aus diesen Zeiten lernt der Abend-Planer, wie lange ihr wirklich braucht.</p>`,
   });
   dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot">
     <button type="button" class="btn btn-danger-quiet" data-play-del>${icon(justCreated ? 'undo' : 'trash')}<span>${justCreated ? 'Rückgängig' : 'Löschen'}</span></button>
@@ -145,7 +152,19 @@ export function openPlayedDialog(store, playId, { justCreated = false } = {}) {
     kind: 'any', multi: true, selected: play.people || [],
     onChange: (ids) => store.update('plays', playId, { people: ids }),
   });
+  const setMinutes = async (m) => {
+    const minutes = Number.isFinite(m) && m >= 3 && m <= 1440 ? Math.round(m) : null;
+    await store.update('plays', playId, { minutes });
+    dlg.querySelectorAll('[data-mins]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.mins) === minutes)));
+  };
+  dlg.querySelector('[data-play-min]').addEventListener('change', (e) => setMinutes(Number.parseInt(e.target.value, 10)));
   dlg.addEventListener('click', async (e) => {
+    const chip = e.target.closest('[data-mins]');
+    if (chip) {
+      const m = Number(chip.dataset.mins);
+      dlg.querySelector('[data-play-min]').value = '';
+      await setMinutes(store.get('plays', playId)?.minutes === m ? NaN : m);
+    }
     if (e.target.closest('[data-play-del]')) {
       await store.remove('plays', playId);
       dlg.close();
@@ -162,6 +181,13 @@ export function playSummary(store, gameId) {
   return { count: s.count, last: s.last, text: `${s.count}× gespielt · zuletzt ${agoText(daysSince(s.last))}${who.length ? ` mit ${who.join(', ')}` : ''}` };
 }
 
+/** „wirklich ca. 1½ Std.“, wenn die realistische Dauer deutlich von der Schachtel abweicht. */
+export function realText(g, players, measured) {
+  const est = estimateDuration(g, { players, measured });
+  const box = g.durationMax || g.durationMin;
+  return box && est.play >= box * 1.2 ? `wirklich ${aboutText(est.play)}` : '';
+}
+
 // ================================================================= Was spiele ich heute?
 const TONIGHT_KEY = 'leeway-spielekompass-heute';
 const loadTonight = () => { try { return { minutes: 60, players: 4, kids: false, favorites: false, notRecent: false, ...JSON.parse(localStorage.getItem(TONIGHT_KEY) || '{}') }; } catch { return { minutes: 60, players: 4 }; } };
@@ -172,7 +198,7 @@ export function openTonightDialog(store) {
   let shown = null;
   const dlg = openDialog({ title: 'Was spiele ich heute?', className: 'sheet-tonight', bodyHTML: '<div data-tonight></div>' });
   const body = dlg.querySelector('[data-tonight]');
-  const candidates = () => tonightCandidates(store.list('games'), opts, playStats(store.list('plays')));
+  const candidates = () => tonightCandidates(store.list('games'), opts, playStats(store.list('plays')), measuredDurations(store.list('plays')));
   const drawForm = () => {
     const n = candidates().length;
     body.innerHTML = `
@@ -191,11 +217,12 @@ export function openTonightDialog(store) {
   };
   const drawResult = (g) => {
     const s = playStats(store.list('plays')).get(g.id);
+    const real = durationText(g) ? realText(g, opts.players, measuredDurations(store.list('plays'))) : '';
     body.innerHTML = `
       <p class="eyebrow">Heute vielleicht …</p>
       <div class="tonight-cover">${coverHTML(g, 'cover-large')}</div>
       <h2 class="tonight-title" data-t-title>${esc(g.title)}</h2>
-      <div class="game-badges">${[playersText(g), durationText(g), ageText(g)].filter(Boolean).map((x) => `<span class="badge">${esc(x)}</span>`).join('')}
+      <div class="game-badges">${[playersText(g), real || durationText(g), ageText(g)].filter(Boolean).map((x) => `<span class="badge">${esc(x)}</span>`).join('')}
         <span class="badge ${s ? 'badge-tag' : 'badge-open'}">${s ? `zuletzt ${esc(agoText(daysSince(s.last)))}` : 'noch nie gespielt'}</span></div>
       <div class="btn-row tonight-actions">
         <button type="button" class="btn btn-primary" data-t="open">${icon('arrow')}<span>Ansehen</span></button>

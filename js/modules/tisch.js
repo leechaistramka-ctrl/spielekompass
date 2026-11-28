@@ -13,12 +13,18 @@ const fresh = () => ({
   view: 'reihenfolge', gameId: '', players: [], turn: 0, round: 1,
   scoring: 'runden', rounds: [{}], sel: null, cats: [], catScores: {}, catPlayer: null,
   timer: { style: 'sand', seconds: 60 },
+  startedAt: null, // Beginn der Partie (erster Zug oder erster Punkt), für die gemessene Spielzeit
 });
 function load() {
   try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return fresh(); }
 }
 let state = load();
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* nur für diese Sitzung */ } };
+const started = () => state.turn > 0 || state.round > 1 || state.rounds.some((r) => Object.keys(r).length) || Object.keys(state.catScores).length > 0;
+const save = () => {
+  if (!state.startedAt && started()) state.startedAt = Date.now();
+  if (state.startedAt && !started()) state.startedAt = null;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* nur für diese Sitzung */ }
+};
 
 const VIEWS = [
   { id: 'reihenfolge', label: 'Reihenfolge', icon: 'users' },
@@ -360,6 +366,13 @@ function openCatsDialog(root, store) {
   });
 }
 
+/** Minuten seit Beginn der Partie (nur sinnvolle Werte). */
+function elapsedMinutes() {
+  if (!state.startedAt) return null;
+  const m = Math.round((Date.now() - state.startedAt) / 60000);
+  return m >= 3 && m <= 720 ? m : null;
+}
+
 function openFinishDialog(root, store) {
   const st = standings();
   const game = state.gameId ? store.get('games', state.gameId) : null;
@@ -368,7 +381,8 @@ function openFinishDialog(root, store) {
     title: top && top.total > 0 ? `${top.name} gewinnt!` : 'Ergebnis', subtitle: game?.title || '',
     className: 'sheet-finish',
     bodyHTML: `<ol class="result-list">${st.map((p, i) => `<li class="${i === 0 && p.total > 0 ? 'is-lead' : ''}"><span>${i + 1}. ${esc(p.name)}</span><strong>${p.total}</strong></li>`).join('')}</ol>
-      ${game ? '' : '<p class="hint small">Für das Protokoll oben ein Spiel wählen.</p>'}`,
+      ${game ? `<label class="field"><span class="field-label">Gespielt (Min.) <span class="muted small">– hilft dem Abend-Planer</span></span>
+        <input type="number" inputmode="numeric" min="0" max="1440" name="minutes" data-f-min value="${elapsedMinutes() || ''}"></label>` : '<p class="hint small">Für das Protokoll oben ein Spiel wählen.</p>'}`,
   });
   dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot">
     <button type="button" class="btn btn-quiet" data-f="clear">${icon('rotate')}<span>Neue Partie</span></button><span class="spacer"></span>
@@ -377,17 +391,20 @@ function openFinishDialog(root, store) {
     const el = e.target.closest('[data-f]');
     if (!el) return;
     if (el.dataset.f === 'log') {
+      const m = Number.parseInt(dlg.querySelector('[data-f-min]')?.value, 10);
+      const minutes = Number.isFinite(m) && m >= 3 && m <= 1440 ? m : null;
       await store.create('plays', {
         gameId: game.id, date: todayISO(),
         people: state.players.map((p) => p.personId).filter(Boolean),
         names: state.players.filter((p) => !p.personId).map((p) => p.name),
         winner: top && top.total > 0 ? top.name : '',
         scores: Object.fromEntries(st.map((p) => [p.name, p.total])),
+        ...(minutes ? { minutes } : {}),
       });
       toast(`${game.title} im Protokoll eingetragen`);
     }
     // Nach dem Eintragen oder „Neue Partie“: Punkte leeren, Reihenfolge bleibt.
-    state.rounds = [{}]; state.sel = null; state.catScores = {}; state.turn = 0; state.round = 1;
+    state.rounds = [{}]; state.sel = null; state.catScores = {}; state.turn = 0; state.round = 1; state.startedAt = null;
     save();
     dlg.close();
     render(root, store);
@@ -432,7 +449,7 @@ function wire(root, store) {
       state.rounds[r] = { ...state.rounds[r], [pid]: (cellVal(r, pid) || 0) + Number(el.dataset.d) };
     }
     if (x === 'round') { state.rounds.push({}); state.sel = { r: state.rounds.length - 1, pid: state.players[0].id }; }
-    if (x === 'clear') { state.rounds = [{}]; state.sel = null; state.catScores = {}; }
+    if (x === 'clear') { state.rounds = [{}]; state.sel = null; state.catScores = {}; state.startedAt = null; }
     if (x === 'finish') { openFinishDialog(root, store); redraw = false; }
     if (x === 'style') state.timer.style = el.dataset.id;
     if (x === 'preset') { state.timer.seconds = Number(el.dataset.s); resetTimer(); }

@@ -10,7 +10,7 @@ import { esc, plural, todayISO } from '../core/utils.js';
 import { openDialog, fieldHTML, toast } from '../core/ui.js';
 import { putImage, getImage, imageURL, deleteImage, blobToDataURL, dataURLToBlob } from '../core/image-store.js';
 import {
-  CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, NEW_TITLE, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, parseRecognition, looksLikeAnswer,
+  CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, NEW_TITLE, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
 } from './game-data.js';
 import { hasApiKey, recognizeGame } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
@@ -457,7 +457,7 @@ const checkChips = (name, list, selected) => `<div class="check-chips" role="gro
   ${list.map((x) => `<label class="check-chip"><input type="checkbox" name="${name}" value="${esc(x.id)}" ${selected.includes(x.id) ? 'checked' : ''}><span>${esc(x.label)}</span></label>`).join('')}
 </div>`;
 
-const NUM_FIELDS = ['playersMin', 'playersMax', 'durationMin', 'durationMax', 'ageMin', 'year'];
+const NUM_FIELDS = ['playersMin', 'playersMax', 'durationMin', 'durationMax', 'ownMinutes', 'ageMin', 'year'];
 
 export function openGameForm(store, game = null) {
   const g = game || { title: '', mechanics: [], competences: [], tags: [] };
@@ -472,6 +472,7 @@ export function openGameForm(store, game = null) {
     num('ageMin', 'Alter ab (Jahre)'),
     num('durationMin', 'Dauer von (Min.)'),
     num('durationMax', 'Dauer bis (Min.)'),
+    num('ownMinutes', 'So lange spielen wir wirklich (Min.)', { wide: true, hint: 'Optional, mit Aufbau, ohne Regeln erklären. Hat im Abend-Planer Vorrang vor allen Schätzungen.' }),
     { name: 'category', label: 'Spielart', type: 'select', wide: true, options: [{ value: '', label: '– noch offen –' }, ...CATEGORIES.map((c) => ({ value: c.id, label: `${c.label} (${c.hint})` }))] },
     { name: 'description', label: 'Worum geht es?', type: 'textarea', rows: 3, wide: true },
     { name: 'pedagogy', label: 'Pädagogischer Einsatz', type: 'textarea', rows: 3, wide: true },
@@ -571,8 +572,9 @@ export async function applyRecognition(store, answer, ids, options = {}) {
   const changes = parseRecognition(answer, ids, options);
   if (options.info) options.info.truncated = !!changes.truncated;
   const done = [];
-  for (const { id, patch, onlyExpansions } of changes) {
+  for (const { id, patch, onlyExpansions, onlyPatch } of changes) {
     if (!store.get('games', id)) continue;
+    if (onlyPatch) { await store.update('games', id, patch); continue; } // z. B. nur Spielzeiten
     if (onlyExpansions) {
       // Nur Erweiterungen: kein erneuter Abgleich mit BoardGameGeek, sonst bleibt alles, wie es ist.
       await store.update('games', id, resolveExpansions(store.get('games', id), patch));
@@ -719,23 +721,24 @@ export async function openRecognizeDialog(store, games) {
 }
 
 /**
- * Sammel-Auftrag „Erweiterungen ergänzen“: ein Text-Auftrag für bis zu EXP_BATCH Spiele ohne Liste.
- * Claudes Antwort trägt nur die Erweiterungen ein und überschreibt sonst nichts.
+ * Sammel-Auftrag als Text an die eigene Claude-App (ohne Fotos, ohne Zusatzkosten) für bis zu `size` Spiele.
+ * Claudes Antwort trägt nur den jeweiligen Teil ein und überschreibt sonst nichts.
+ * cfg: { need (Filter), size, prompt (games → Text), title, intro, applyLabel, doneText (n, left) → Text, againLabel, noneText }
  */
-export function openExpansionsBatchDialog(store) {
-  const missing = store.list('games').filter(needsExpansions);
-  const batch = missing.slice(0, EXP_BATCH);
-  if (!batch.length) { toast('Alle Spiele haben schon eine Liste der Erweiterungen.'); return Promise.resolve(0); }
-  const prompt = expansionsPrompt(batch);
+function openTextBatchDialog(store, cfg) {
+  const missing = store.list('games').filter(cfg.need);
+  const batch = missing.slice(0, cfg.size);
+  if (!batch.length) { toast(cfg.noneText); return Promise.resolve(0); }
+  const prompt = cfg.prompt(batch);
   const ids = batch.map((g) => g.id);
   const share = typeof navigator.share === 'function';
   const canPaste = canReadClipboard();
   const dlg = openDialog({
-    title: 'Erweiterungen ergänzen',
-    subtitle: `${plural(batch.length, 'Spiel', 'Spiele')}${missing.length > batch.length ? ` (die ersten ${EXP_BATCH} von ${missing.length})` : ''}`,
+    title: cfg.title,
+    subtitle: `${plural(batch.length, 'Spiel', 'Spiele')}${missing.length > batch.length ? ` (die ersten ${cfg.size} von ${missing.length})` : ''}`,
     className: 'sheet-batch',
     bodyHTML: `
-      <p class="hint">Ein einziger Text-Auftrag an deine Claude-App, ganz ohne Fotos. Übernommen werden nur die Erweiterungen, alle anderen Angaben und deine Häkchen bleiben, wie sie sind.</p>
+      <p class="hint">${esc(cfg.intro)}</p>
       <ol class="recog-steps">
         <li>
           <h3>Auftrag an Claude geben</h3>
@@ -746,11 +749,11 @@ export function openExpansionsBatchDialog(store) {
         </li>
         <li>
           <h3>Antwort von Claude hier einfügen</h3>
-          <div class="field"><label for="exp-batch-answer" class="visually-hidden">Antwort von Claude</label>
-            <textarea id="exp-batch-answer" rows="5" data-r-answer placeholder="Die komplette Antwort mit dem JSON-Block einfügen"></textarea></div>
+          <div class="field"><label for="batch-answer" class="visually-hidden">Antwort von Claude</label>
+            <textarea id="batch-answer" rows="5" data-r-answer placeholder="Die komplette Antwort mit dem JSON-Block einfügen"></textarea></div>
           <div class="btn-row">
             ${canPaste ? `<button type="button" class="btn btn-primary" data-r="paste">${icon('upload')}<span>Aus Zwischenablage übernehmen</span></button>` : ''}
-            <button type="button" class="btn ${canPaste ? 'btn-ghost' : 'btn-primary'}" data-r="apply">${icon('check')}<span>Erweiterungen übernehmen</span></button>
+            <button type="button" class="btn ${canPaste ? 'btn-ghost' : 'btn-primary'}" data-r="apply">${icon('check')}<span>${esc(cfg.applyLabel)}</span></button>
           </div>
         </li>
       </ol>
@@ -761,10 +764,10 @@ export function openExpansionsBatchDialog(store) {
   const apply = async () => {
     const info = {};
     const n = await applyRecognition(store, answer.value, ids, { strict: true, info });
-    const left = store.list('games').filter(needsExpansions).length;
+    const left = store.list('games').filter(cfg.need).length;
     dlg.close(); // zuerst schließen, sonst verschwindet der Hinweis mit dem Dialog
-    if (info.truncated) toast(`Die Antwort war abgeschnitten: ${plural(n, 'Spiel', 'Spiele')} übernommen, ${left} noch offen. Einfach „Erweiterungen ergänzen“ erneut tippen.`, 'warning');
-    else toast(`Erweiterungen für ${plural(n, 'Spiel', 'Spiele')} eingetragen${left ? ` – noch ${left} offen` : ''}`);
+    if (info.truncated) toast(`Die Antwort war abgeschnitten: ${plural(n, 'Spiel', 'Spiele')} übernommen, ${left} noch offen. Einfach „${cfg.againLabel}“ erneut tippen.`, 'warning');
+    else toast(cfg.doneText(n, left));
     return n;
   };
   return new Promise((resolve) => {
@@ -774,7 +777,7 @@ export function openExpansionsBatchDialog(store) {
       if (!el) return;
       try {
         if (el.dataset.r === 'share') {
-          try { await navigator.share({ text: prompt, title: 'Erweiterungen ergänzen' }); toast('Geteilt – die Antwort von Claude danach hier übernehmen.'); } catch (err) {
+          try { await navigator.share({ text: prompt, title: cfg.title }); toast('Geteilt – die Antwort von Claude danach hier übernehmen.'); } catch (err) {
             if (err.name !== 'AbortError') toast('Teilen nicht möglich – bitte „Auftrag kopieren“ verwenden.', 'danger');
           }
         }
@@ -798,6 +801,24 @@ export function openExpansionsBatchDialog(store) {
     dlg.addEventListener('close', () => resolve(applied));
   });
 }
+
+/** Sammel-Auftrag „Erweiterungen ergänzen“ für Spiele ohne Liste. */
+export const openExpansionsBatchDialog = (store) => openTextBatchDialog(store, {
+  need: needsExpansions, size: EXP_BATCH, prompt: expansionsPrompt,
+  title: 'Erweiterungen ergänzen', againLabel: 'Erweiterungen ergänzen', applyLabel: 'Erweiterungen übernehmen',
+  intro: 'Ein einziger Text-Auftrag an deine Claude-App, ganz ohne Fotos. Übernommen werden nur die Erweiterungen, alle anderen Angaben und deine Häkchen bleiben, wie sie sind.',
+  noneText: 'Alle Spiele haben schon eine Liste der Erweiterungen.',
+  doneText: (n, left) => `Erweiterungen für ${plural(n, 'Spiel', 'Spiele')} eingetragen${left ? ` – noch ${left} offen` : ''}`,
+});
+
+/** Sammel-Auftrag „Spielzeiten schätzen lassen“: realistische Dauer und Erklärzeit für den Abend-Planer. */
+export const openDurationBatchDialog = (store) => openTextBatchDialog(store, {
+  need: needsDuration, size: DUR_BATCH, prompt: durationPrompt,
+  title: 'Spielzeiten schätzen lassen', againLabel: 'Spielzeiten von Claude schätzen lassen', applyLabel: 'Spielzeiten übernehmen',
+  intro: 'Claude schätzt aus Erfahrungsberichten, wie lange eine Partie wirklich dauert und wie lange das Erklären braucht. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Übernommen werden nur die Spielzeiten. Eure eigenen gemessenen Zeiten haben später Vorrang.',
+  noneText: 'Alle Spiele haben schon eine realistische Spielzeit.',
+  doneText: (n, left) => `Spielzeiten für ${plural(n, 'Spiel', 'Spiele')} eingetragen${left ? ` – noch ${left} offen` : ''}`,
+});
 
 // ================================================================= Kartei sichern
 export const KARTEI_APP = 'leeway-spielekompass';

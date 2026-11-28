@@ -15,7 +15,7 @@ import {
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
-import { playStats, loanDue, daysSince, agoText, shortDate } from '../components/play-data.js';
+import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName } from '../components/play-ui.js';
 
 const status = (g) => g.recognition?.status || 'open';
@@ -512,6 +512,15 @@ function renderList(root, store) {
 }
 
 // ================================================================= Detail
+/** Realistische Spielzeit (für den Abend-Planer) mit Herkunft und Erklärzeit. */
+function realFactHTML(store, g) {
+  if (!g.durationMin && !g.durationMax && !g.ownMinutes) return '';
+  const est = estimateDuration(g, { players: 4, measured: measuredDurations(store.list('plays')), isNew: true });
+  const src = est.source === 'gemessen' ? `${DURATION_SOURCES.gemessen} (${est.count}×)` : DURATION_SOURCES[est.source];
+  return `<div class="game-fact" data-real-time>${icon('clock')}<span class="small muted">Wirklich</span><strong>${esc(aboutText(est.play))}</strong>
+    <span class="small muted">${esc(src)} · Erklären ${esc(aboutText(est.explain))}</span></div>`;
+}
+
 function renderDetail(root, store, id, navigate) {
   const g = store.get('games', id);
   stats = playStats(store.list('plays'));
@@ -556,6 +565,7 @@ function renderDetail(root, store, id, navigate) {
           ${fact('users', 'Personen', playersText(g).replace(/ Personen?$/, ''))}
           ${fact('users', 'Am besten mit', g.playersBest)}
           ${fact('clock', 'Dauer', durationText(g))}
+          ${realFactHTML(store, g)}
           ${fact('flag', 'Alter', ageText(g))}
           ${g.weight ? fact('compass', 'Komplexität', `${String(g.weight).replace('.', ',')} von 5`) : ''}
         </div>

@@ -55,9 +55,11 @@ Wichtig: Jede Home-Bildschirm-App hat ihren eigenen Speicher. Spiele zwischen Ge
 
 - **Personen und Gruppen** (`people`): `{ name, kind: 'person' | 'group' }`. Werden in den Dialogen mit „+ Neu“ angelegt, unter Einstellungen gelöscht. Für Kinder- und Jugendgruppen Gruppennamen statt Kindernamen.
 - **Verleih** am Spiel: `loan: { personId, name, since, remindDays, snoozeUntil }`. Erinnerung, wenn `remindDays` seit `since` vergangen sind und `snoozeUntil` nicht in der Zukunft liegt. „Später“ setzt `snoozeUntil` eine Woche weiter.
-- **Protokoll** (`plays`): `{ gameId, date, people, names, eveningId?, scores?, winner? }`. „Heute gespielt“, „So gespielt“ (Abend) und „Spiel beenden“ (Am Tisch) schreiben hier hinein.
+- **Protokoll** (`plays`): `{ gameId, date, people, names, eveningId?, scores?, winner?, minutes? }`. `minutes` = gemessene Spielzeit (mit Aufbau, ohne Erklären), aus „Heute gespielt“ oder „Am Tisch“ (Zeit seit dem ersten Zug bzw. Punkt). „Heute gespielt“, „So gespielt“ (Abend) und „Spiel beenden“ (Am Tisch) schreiben hier hinein.
 - **Was spiele ich heute?**: Zufall unter den Spielen, die zu Zeit, Personen und Optionen passen; verliehene Spiele sind ausgenommen. Die letzte Wahl merkt sich das Gerät (`leeway-spielekompass-heute`).
-- **Spieleabend** (`evenings`): `{ date, from, to, players, youngest, experience, groupId, mainGameId, slots: [{ kind, minutes, gameId, locked }], playedAt }`. Bausteine: ankommen, haupt, zweites, pause, absacker, spiel. Der Plan nutzt das Zeitfenster (unter 75 Minuten ohne Ankommen und Absacker, Pause ab 2 Stunden), meidet Spiele, die die gewählte Gruppe in den letzten Wochen gespielt hat, und wählt zufällig unter den fünf besten Treffern.
+- **Spieleabend** (`evenings`): `{ date, from, to, players, youngest, experience, groupId, mainGameId, explain, slots: [{ kind, minutes, gameId, locked, explain }], playedAt }`. `explain`: Regeln erklären „neu“ (Standard), „immer“ oder „nie“; am Baustein die eingeplanten Minuten fürs Erklären. Bausteine: ankommen, haupt, zweites, pause, absacker, spiel. Der Plan nutzt das Zeitfenster (unter 75 Minuten ohne Ankommen und Absacker, Pause ab 2 Stunden), meidet Spiele, die die gewählte Gruppe in den letzten Wochen gespielt hat, und wählt zufällig unter den fünf besten Treffern.
+- **Realistische Spielzeit** (`estimateDuration` in `play-data.js`): Der Planer rechnet nicht mit der Schachtel. Reihenfolge: eigene Angabe am Spiel (`ownMinutes`) → Median der gemessenen Partien (an die Personenzahl angepasst, je Person etwa 10 %, nicht bei Party- und Teamspielen) → Schätzung von Claude (`realMinutes` für 4 Personen, `explainMinutes`) → Formel: Schachtel (passend zur Personenzahl) × (1 + (Komplexität − 1) × 0,45), kooperativ × 1,1, plus Aufbau 2 + (Komplexität − 1) × 6 Min. Ohne BGG-Komplexität gilt ein Wert nach Spielart (Kinder 1,2, Familie 1,6, Kenner 2,4, Experte 3,4). Gelegenheitsspielende × 1,15, Vielspielende × 0,9 (nicht bei eigenen und gemessenen Werten). Neue Spiele (mit Gruppe: noch nie mit ihr gespielt, sonst noch nie gespielt) bekommen Erklärzeit, Formel 5 + (Komplexität − 1) × 12 Min. Beispiele: Pandemie (Schachtel 45, Komplexität 2,4) ≈ 90 Min. + 20 Min. Erklären; T.I.M.E Stories (90, 2,2) ≈ 160 + 20 Min.
+- **Spielzeiten von Claude** (Reiter „Abend“): Sammel-Auftrag für bis zu 20 Spiele ohne eigene Angabe und ohne Schätzung, `"auftrag": "spielzeit"`, je Spiel `{"kennung", "dauer_realistisch", "erklaeren"}`. Übernommen werden nur diese Werte. Auch die normale Erkennung fragt `dauer_realistisch` und `erklaeren` mit ab.
 - **Am Tisch**: Stand der Partie nur auf dem Gerät (`leeway-spielekompass-tisch`). Wertungskategorien werden am Spiel gespeichert (`scoreCats`).
 
 ## Datenflüsse
@@ -82,7 +84,7 @@ Wichtig: Jede Home-Bildschirm-App hat ihren eigenen Speicher. Spiele zwischen Ge
 {"spielekompass-antwort": 1, "spiele": [
   {"kennung": "…", "titel": "…", "verlag": "…", "jahr": 2015,
    "spieler_min": 2, "spieler_max": 8, "spieler_ideal": "4-6",
-   "dauer_min": 15, "dauer_max": 30, "alter_ab": 10, "komplexitaet": 1.8,
+   "dauer_min": 15, "dauer_max": 30, "dauer_realistisch": 40, "erklaeren": 10, "alter_ab": 10, "komplexitaet": 1.8,
    "bgg_id": 178900, "kategorie": "familie", "mechaniken": ["party"], "kompetenzen": ["kommunikation"],
    "schlagworte": [], "beschreibung": "…", "paedagogik": "…", "sicherheit": "hoch",
    "erklaervideo": "https://www.youtube.com/watch?v=…", "erklaervideo_kanal": "…",
