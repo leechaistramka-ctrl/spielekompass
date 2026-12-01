@@ -1,5 +1,8 @@
 # Änderungsprotokoll
 
+## 1.9.2 – 01.12.2026
+- Einstellungen → Speicher & Installation: „Neueste Version laden“ holt die aktuelle Fassung, falls das Gerät noch eine ältere zeigt. Spiele und Fotos bleiben erhalten
+
 ## 1.9.1 – 01.12.2026
 **Verleih-Link leichter finden.**
 
