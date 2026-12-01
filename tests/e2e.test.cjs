@@ -1377,6 +1377,13 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await s.update('games', d.id, { loan: { personId: 'x', name: 'NAME-GEHEIM', since: '2026-11-01', until: '2099-12-24', remindDays: 0 } });
       await s.create('games', { title: 'Beispiel', sample: true });
     });
+    // Auffindbar: Knopf oben in der Kartei und Eintrag in den Einstellungen springen zum Verleih-Link.
+    await p.click('.page-head [data-g="verleih-goto"]');
+    await p.waitForFunction(() => document.activeElement?.id === 'verleih-titel');
+    assert(await p.isVisible('#verbindung-verleih.is-flash'), 'Verleih-Link wird nicht hervorgehoben');
+    await p.goto(BASE + '#/settings');
+    await p.click('[data-s="verleih"]');
+    await p.waitForFunction(() => location.hash === '#/games' && document.activeElement?.id === 'verleih-titel');
     await p.fill('#verleih-titel', 'Spiele von Anna');
     await p.fill('#verleih-kontakt', '0171 1234567');
     await p.click('[data-g-form="verleih"] [type="submit"]');

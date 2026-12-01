@@ -911,3 +911,6 @@ body[data-module="ideas"] .fab { display: none; }
 #verbindung-verleih .field-label { margin-top: 16px; }
 .sheet-anfrage .badge { white-space: normal; line-height: 1.35; padding: 6px 10px; }
 .guest-controls { display: flex; flex-direction: column; gap: 20px; }
+#verbindung-verleih { scroll-margin-top: calc(env(safe-area-inset-top) + 16px); border-radius: var(--radius-m); }
+#verbindung-verleih.is-flash { animation: verleih-flash 1.8s var(--ease); }
+@keyframes verleih-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--gold); background: var(--accent-soft); } 100% { box-shadow: 0 0 0 3px transparent; background: transparent; } }

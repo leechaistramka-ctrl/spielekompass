@@ -3,7 +3,8 @@ import { APP } from '../config.js';
 import { icon } from '../core/icons.js';
 import { esc, formatBytes, formatDateTime, daysAgo, plural } from '../core/utils.js';
 import { pageHeadHTML, confirmDialog, toast } from '../core/ui.js';
-import { href } from '../core/router.js';
+import { href, navigate } from '../core/router.js';
+import { GOTO_KEY } from './games.js';
 import { clearImages } from '../core/image-store.js';
 import { exportKartei, importKartei } from '../components/game-ui.js';
 import { sortPeople } from '../components/play-data.js';
@@ -47,6 +48,12 @@ export default {
             <button type="button" class="btn btn-primary" data-s="export">${icon('download')}<span>Kartei exportieren</span></button>
             <label class="btn btn-ghost file-btn">${icon('upload')}<span>Kartei einspielen …</span><input type="file" accept="application/json,.json" data-s="import" class="visually-hidden"></label>
           </div>
+        </section>
+
+        <section class="panel">
+          <h2>${icon('send')} Spiele verleihen</h2>
+          <p class="muted small">Ein Link, über den Freundinnen, Freunde und Kolleginnen deine Kartei ansehen und eine Ausleihe anfragen können. Erzeugen kannst du ihn in der Kartei unter „Verbindungen → Verleih-Link“.</p>
+          <div class="btn-row"><button type="button" class="btn btn-primary" data-s="verleih">${icon('send')}<span>Zum Verleih-Link</span></button></div>
         </section>
 
         <section class="panel" id="personen">
@@ -115,6 +122,10 @@ export default {
       if (!el) return;
       try {
         if (el.dataset.s === 'theme') await store.setSettings({ theme: el.dataset.theme });
+        if (el.dataset.s === 'verleih') {
+          try { sessionStorage.setItem(GOTO_KEY, 'verleih'); } catch { /* privater Modus */ }
+          navigate('games');
+        }
         if (el.dataset.s === 'person-del') {
           const p = store.get('people', el.dataset.id);
           if (p && await confirmDialog({ title: `${p.name} löschen?`, message: 'Der Name verschwindet aus der Liste und aus dem Spielprotokoll. Gespielte Partien bleiben gezählt.', confirmLabel: 'Löschen', danger: true })) {
