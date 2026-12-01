@@ -5,6 +5,7 @@
 
 - Neuer Knopf „Verleih-Link“ oben in der Kartei, neben „Spiel fotografieren“. Er springt zum Block „Verleih-Link“ unter „Verbindungen“ und hebt ihn kurz hervor
 - In den Einstellungen gibt es den Abschnitt „Spiele verleihen“ mit „Zum Verleih-Link“
+- Einstellungen → Speicher & Installation: „Neueste Version laden“ holt die aktuelle Fassung, falls das Gerät noch eine ältere zeigt. Spiele und Fotos bleiben erhalten
 
 ## 1.9.0 – 01.12.2026
 **Bilder im Verleih-Link.**

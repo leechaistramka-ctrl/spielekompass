@@ -73,6 +73,8 @@ export default {
             <li><span>Offline-Modus</span><strong>${'serviceWorker' in navigator && navigator.serviceWorker.controller ? 'Aktiv' : 'Wird beim nächsten Start aktiv'}</strong></li>
           </ul>
           <p class="small muted">Auf iPhone und iPad: in Safari „Teilen → Zum Home-Bildschirm“. Dann startet der Spielekompass wie eine eigene App.</p>
+          <p class="small muted">Fehlt eine neue Funktion? Dann zeigt das Gerät vielleicht noch eine ältere Version (hier: ${esc(APP.version)}). „Neueste Version laden“ leert nur den Zwischenspeicher der Programmdateien; deine Spiele und Fotos bleiben erhalten.</p>
+          <div class="btn-row"><button type="button" class="btn btn-ghost" data-s="update">${icon('rotate')}<span>Neueste Version laden</span></button></div>
         </section>
 
         <section class="panel">
@@ -122,6 +124,17 @@ export default {
       if (!el) return;
       try {
         if (el.dataset.s === 'theme') await store.setSettings({ theme: el.dataset.theme });
+        if (el.dataset.s === 'update') {
+          el.disabled = true;
+          // Nur die Programmdateien (Service Worker und dessen Zwischenspeicher), nicht localStorage oder IndexedDB.
+          try {
+            const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+            await Promise.all(regs.map((r) => r.update().catch(() => {})));
+            const keys = await caches?.keys?.() || [];
+            await Promise.all(keys.filter((k) => k.startsWith('leeway-spielekompass-')).map((k) => caches.delete(k)));
+          } catch { /* dann eben nur neu laden */ }
+          location.reload();
+        }
         if (el.dataset.s === 'verleih') {
           try { sessionStorage.setItem(GOTO_KEY, 'verleih'); } catch { /* privater Modus */ }
           navigate('games');
