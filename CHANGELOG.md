@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 1.9.1 – 01.12.2026
+**Verleih-Link leichter finden.**
+
+- Neuer Knopf „Verleih-Link“ oben in der Kartei, neben „Spiel fotografieren“. Er springt zum Block „Verleih-Link“ unter „Verbindungen“ und hebt ihn kurz hervor
+- In den Einstellungen gibt es den Abschnitt „Spiele verleihen“ mit „Zum Verleih-Link“
+
 ## 1.9.0 – 01.12.2026
 **Bilder im Verleih-Link.**
 

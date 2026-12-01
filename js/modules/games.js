@@ -364,7 +364,7 @@ function renderList(root, store) {
     ${pageHeadHTML({
       eyebrow: 'Spielekompass', title: 'Deine Spiele',
       intro: 'Deine Spiele als Kartei: fotografieren, von Claude einordnen lassen und für jede Gruppe das passende Spiel finden.',
-      actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button>` : '',
+      actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button><button type="button" class="btn btn-ghost" data-g="verleih-goto">${icon('send')}<span>Verleih-Link</span></button>` : '',
     })}
     ${games.length ? `<button type="button" class="tonight-hero" data-g="tonight">
       <span class="tonight-dice">${icon('dice')}</span>
@@ -397,6 +397,12 @@ function renderList(root, store) {
     <div data-api>${apiPanelHTML(store)}</div>`;
   hydrateCovers(root);
   resumeRecognition(store);
+  try {
+    if (sessionStorage.getItem(GOTO_KEY) === 'verleih') {
+      sessionStorage.removeItem(GOTO_KEY);
+      setTimeout(() => scrollToVerleih(root), 60);
+    }
+  } catch { /* privater Modus */ }
 
   const refresh = () => {
     const all = store.list('games');
@@ -595,8 +601,22 @@ function renderList(root, store) {
   });
 }
 
+/** Springt zum Block „Verleih-Link“ (ganz unten unter „Verbindungen“) und hebt ihn kurz hervor. */
+function scrollToVerleih(root) {
+  const block = root.querySelector('#verbindung-verleih');
+  if (!block) return;
+  block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  block.classList.remove('is-flash');
+  void block.offsetWidth; // Animation neu starten
+  block.classList.add('is-flash');
+  root.querySelector('#verleih-titel')?.focus({ preventScroll: true });
+}
+/** Andere Seiten (z. B. Einstellungen) können „bitte zum Verleih-Link springen“ hinterlegen. */
+export const GOTO_KEY = 'leeway-spielekompass-springen';
+
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
+  if (a === 'verleih-goto') { scrollToVerleih(root); return; }
   if (a === 'verleih-copy' && lastLink) {
     try { await navigator.clipboard.writeText(lastLink.url); toast('Link kopiert'); } catch {
       root.querySelector('[data-verleih-link]')?.select();
