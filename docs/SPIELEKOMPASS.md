@@ -54,7 +54,7 @@ Wichtig: Jede Home-Bildschirm-App hat ihren eigenen Speicher. Spiele zwischen Ge
 ## Spielen: Verleih, Protokoll, Abend, Am Tisch
 
 - **Personen und Gruppen** (`people`): `{ name, kind: 'person' | 'group' }`. Werden in den Dialogen mit „+ Neu“ angelegt, unter Einstellungen gelöscht. Für Kinder- und Jugendgruppen Gruppennamen statt Kindernamen.
-- **Verleih** am Spiel: `loan: { personId, name, since, remindDays, snoozeUntil }`. Erinnerung, wenn `remindDays` seit `since` vergangen sind und `snoozeUntil` nicht in der Zukunft liegt. „Später“ setzt `snoozeUntil` eine Woche weiter.
+- **Verleih** am Spiel: `loan: { personId, name, since, remindDays, snoozeUntil, until?, viaLink? }`. `until` = vereinbartes Rückgabedatum (aus einer Ausleihanfrage), `viaLink` = über den Verleih-Link angenommen. Erinnerung, wenn `remindDays` seit `since` vergangen sind und `snoozeUntil` nicht in der Zukunft liegt. „Später“ setzt `snoozeUntil` eine Woche weiter.
 - **Protokoll** (`plays`): `{ gameId, date, people, names, eveningId?, scores?, winner?, minutes? }`. `minutes` = gemessene Spielzeit (mit Aufbau, ohne Erklären), aus „Heute gespielt“ oder „Am Tisch“ (Zeit seit dem ersten Zug bzw. Punkt). „Heute gespielt“, „So gespielt“ (Abend) und „Spiel beenden“ (Am Tisch) schreiben hier hinein.
 - **Was spiele ich heute?**: Zufall unter den Spielen, die zu Zeit, Personen und Optionen passen; verliehene Spiele sind ausgenommen. Die letzte Wahl merkt sich das Gerät (`leeway-spielekompass-heute`).
 - **Spieleabend** (`evenings`): `{ date, from, to, players, youngest, experience, groupId, mainGameId, explain, slots: [{ kind, minutes, gameId, locked, explain }], playedAt }`. `explain`: Regeln erklären „neu“ (Standard), „immer“ oder „nie“; am Baustein die eingeplanten Minuten fürs Erklären. Bausteine: ankommen, haupt, zweites, pause, absacker, spiel. Der Plan nutzt das Zeitfenster (unter 75 Minuten ohne Ankommen und Absacker, Pause ab 2 Stunden), meidet Spiele, die die gewählte Gruppe in den letzten Wochen gespielt hat, und wählt zufällig unter den fünf besten Treffern.
@@ -62,11 +62,21 @@ Wichtig: Jede Home-Bildschirm-App hat ihren eigenen Speicher. Spiele zwischen Ge
 - **Spielzeiten von Claude** (Reiter „Abend“): Sammel-Auftrag für bis zu 20 Spiele ohne eigene Angabe und ohne Schätzung, `"auftrag": "spielzeit"`, je Spiel `{"kennung", "dauer_realistisch", "erklaeren"}`. Übernommen werden nur diese Werte. Auch die normale Erkennung fragt `dauer_realistisch` und `erklaeren` mit ab.
 - **Am Tisch**: Stand der Partie nur auf dem Gerät (`leeway-spielekompass-tisch`). Wertungskategorien werden am Spiel gespeichert (`scoreCats`).
 
+## Verleih-Link (ohne Server)
+
+- **Link erzeugen** (Kartei → Verbindungen → Verleih-Link): Überschrift für Gäste und optional ein Kontakt (Handynummer oder E-Mail) für Anfragen. Beides bleibt nur auf dem Gerät (`localStorage` unter `leeway-spielekompass-verleih`) und steht im Link.
+- **Inhalt des Links**: `leihen.html#<Code>`. Code = `z` + base64url(deflate-raw(JSON)), bei Browsern ohne `CompressionStream` `j` + base64url(JSON). JSON: `{ v: 1, t: Überschrift, k: Kontakt, d: Stand, g: [[kurzeKennung, Titel, SpielerMin, SpielerMax, DauerMin, DauerMax, Alter, Spielart, Mechaniken, Kompetenzen, verliehen 1/0, zurück bis, beste Spielerzahl, Jahr, BGG-Nummer], …] }`. Kurze Kennung = die ersten 8 Zeichen der Spiel-ID ohne Bindestriche. Nicht enthalten: Fotos, Beschreibung, Notizen, Labels, Namen, Protokoll, Abende, Beispielspiele. Etwa 3–6 Tsd. Zeichen je 100 Spiele.
+- **Gast-Seite** `leihen.html` (`js/leihen.js`): Suche, Gruppengröße, Alter, Zeit, Kompetenzen, Spielart, „Nur freie Spiele“. „Ausleihe anfragen“ fragt Name, Von, Bis und eine Nachricht ab und baut daraus eine fertige Nachricht mit Anfrage-Link. Verschicken über Teilen-Menü, WhatsApp (`wa.me`, Nummer mit führender 0 wird als deutsche Nummer gelesen), SMS oder E-Mail, oder Text kopieren. Auf dem Gerät des Gastes bleibt nur der Name (`leeway-spielekompass-gast`).
+- **Anfrage-Link**: `index.html#/anfrage/<Code>`, Code wie oben mit `{ v, g: kurzeKennung, t: Titel, n: Name, von, bis, m: Nachricht, at }`. Öffnet die Kartei mit dem Dialog „Ausleihanfrage“. Öffnet er sich nicht in der installierten App (iPhone öffnet Links in Safari), die Nachricht kopieren und „Anfrage übernehmen“ tippen oder sie von Hand einfügen; die App sucht den Code im Text.
+- **Annehmen**: Person anlegen bzw. finden, `loan` mit `since` = heute oder späterer Beginn, `until` = Ende, Erinnerung einen Tag nach dem Ende. Ein bestehender Verleih wird ersetzt (der Dialog warnt vorher).
+- **Grenzen**: Momentaufnahme, keine echte Reservierung. Wer den Link später öffnet, sieht den alten Stand; bei Bedarf neuen Link schicken.
+
 ## Datenflüsse
 
 - Fremde Dienste nur mit eigenem Schlüssel und nur, wenn eingeschaltet.
 - Mit Schlüssel gehen das verkleinerte Foto (höchstens 1568 Pixel) bzw. der Titel direkt vom Gerät an `api.anthropic.com`. Die Websuche führt Claude auf den Servern von Anthropic aus.
 - Ohne Claude-Schlüssel sendet die App keine Fotos; die Weitergabe an die Claude-App läuft über das Teilen-Menü.
+- Verleih-Link: Die App überträgt nichts. Der Code steht hinter „#“ und wird vom Browser nie an den Webhoster geschickt. Nachrichten verschicken Gäste selbst über ihre eigenen Apps.
 - Mit BoardGameGeek-Schlüssel gehen Titel bzw. BGG-Nummer und der Schlüssel (Bearer-Token) direkt vom Gerät an `boardgamegeek.com/xmlapi2` (`/search`, `/thing?stats=1`), keine Fotos.
 
 ## Speicherung
