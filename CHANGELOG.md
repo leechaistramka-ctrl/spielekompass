@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.9.0 – 01.12.2026
+**Bilder im Verleih-Link.**
+
+- Wer deinen Verleih-Link öffnet, sieht jetzt zu jedem Spiel das Titelbild von BoardGameGeek, in der Übersicht und in der Ansicht eines Spiels
+- Deine eigenen Fotos passen nicht in einen Link ohne Server. Deshalb nimmt der Link das Bild von BoardGameGeek, auch wenn du in der Kartei ein eigenes Foto hast. Spiele ohne Bild zeigen wie bisher ihre Anfangsbuchstaben
+- Der Abgleich mit BoardGameGeek merkt sich die Bildadresse jetzt bei jedem Spiel. Fehlen beim Erzeugen des Links noch Bilder, holt die App sie gesammelt nach (mit verbundenem BoardGameGeek, etwa 2 Sekunden je 20 Spiele)
+- Unter dem Link steht, wie viele Spiele ein Bild haben
+- Datenschutzerklärung ergänzt: Die Gast-Seite lädt die Bilder direkt von BoardGameGeek und weist darauf hin
+
 ## 1.8.0 – 01.12.2026
 **Regalfoto: viele Spiele auf einmal über die Schachtelrücken erfassen.**
 

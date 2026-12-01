@@ -125,12 +125,14 @@ export const datenschutz = {
           (Übermittlung in ein Drittland). Das geschieht nur, wenn die Bildadresse aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek stammt.</p>
 
           <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link enthält eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
-          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, sowie die Überschrift und den Kontakt, die du dafür einträgst. Fotos, Notizen, Labels und Namen
-          sind nicht enthalten. Diese Angaben stehen im Teil hinter „#“, den der Browser nicht an den Webhoster überträgt; es gibt keinen Server, auf dem sie liegen.
+          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, die Adresse des Titelbilds bei BoardGameGeek sowie die Überschrift und den Kontakt, die du dafür einträgst.
+          Deine eigenen Fotos, Notizen, Labels und Namen sind nicht enthalten. Hast du BoardGameGeek verbunden, fragt die App beim Erzeugen fehlende Bildadressen dort ab
+          (übertragen werden nur die Nummern der Spiele bei BoardGameGeek, siehe oben). Diese Angaben stehen im Teil hinter „#“, den der Browser nicht an den Webhoster überträgt; es gibt keinen Server, auf dem sie liegen.
           Wer den Link hat, kann sie lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
           <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
           auf dem eigenen Gerät (für die nächste Anfrage) und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
-          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
+          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Die Titelbilder lädt der Browser der Person, die den Link öffnet, direkt von
+          BoardGameGeek (BoardGameGeek, LLC, USA); dabei werden technisch bedingt ihre IP-Adresse und Browserangaben übertragen, aber keine Herkunftsseite. Die Seite weist unten darauf hin. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
 
           <h2>3. Hosting</h2>
           <p>Die Anwendung wird bei folgendem Anbieter mit Sitz in der Europäischen Union bereitgestellt:</p>

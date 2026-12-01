@@ -17,7 +17,7 @@ import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog } from '../components/play-ui.js';
-import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames } from '../components/verleih.js';
+import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames, fillShareImages } from '../components/verleih.js';
 
 const status = (g) => g.recognition?.status || 'open';
 const isBusy = (g) => ['queued', 'running'].includes(status(g));
@@ -308,7 +308,7 @@ function verleihPanelHTML(store) {
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
     <p class="muted small">Ein Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Er zeigt den Stand von dem Moment, in dem du ihn erzeugst, auch welche Spiele gerade verliehen sind.
-      Sichtbar sind Titel, Spielerzahl, Dauer, Alter und Einordnung. Nicht dabei: Fotos, Notizen, Labels, Namen, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
+      Sichtbar sind Titel, Spielerzahl, Dauer, Alter, Einordnung und das Titelbild von BoardGameGeek. Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild von BoardGameGeek zeigen ihre Anfangsbuchstaben. Nicht dabei: Notizen, Labels, Namen, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.${hasBggToken() ? '' : ' Tipp: Mit verbundenem BoardGameGeek holt die App fehlende Bilder beim Erzeugen automatisch.'}</p>
     <form class="verleih-form" data-g-form="verleih">
       <div class="form-grid">
         <div class="field"><label for="verleih-titel">Überschrift für Gäste</label>
@@ -321,7 +321,7 @@ function verleihPanelHTML(store) {
     </form>
     ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link>
         <button type="button" class="btn btn-primary" data-g="verleih-copy">${icon('copy')}<span>Kopieren</span></button></div>
-      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))} · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
+      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
       <div class="btn-row">
         ${navigator.share ? `<button type="button" class="btn btn-ghost" data-g="verleih-share">${icon('share')}<span>Teilen …</span></button>` : ''}
         <a class="btn btn-ghost" href="${esc(lastLink.url)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
@@ -417,11 +417,17 @@ function renderList(root, store) {
       e.preventDefault();
       const fd = new FormData(e.target);
       const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim() });
+      const btn = e.target.querySelector('[type="submit"]');
+      btn.disabled = true;
       try {
+        // Fehlende Titelbilder von BoardGameGeek holen (nur mit App-Schlüssel). Fehler dabei: Link trotzdem erzeugen.
+        try {
+          await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
+        } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
         lastLink = await buildShareLink(store, v);
         root.querySelector('#verbindung-verleih').outerHTML = verleihPanelHTML(store);
         toast(`Verleih-Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
-      } catch (err) { toast(err.message, 'danger'); }
+      } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
       return;
     }
     if (e.target.dataset.gForm === 'anfrage') {

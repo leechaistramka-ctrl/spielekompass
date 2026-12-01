@@ -1435,6 +1435,55 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Verleih-Link mit Bildern: BGG-Bilder im Link, fehlende werden gesammelt geholt, nur BoardGameGeek erlaubt', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
+    const bggCalls = [];
+    await c.route('https://boardgamegeek.com/xmlapi2/**', async (route) => {
+      const url = new URL(route.request().url());
+      bggCalls.push(url.pathname + url.search);
+      const ids = (url.searchParams.get('id') || '').split(',');
+      const body = `<?xml version="1.0" encoding="utf-8"?><items>${ids.map((id) => `<item type="boardgame" id="${id}">
+        <thumbnail>https://cf.geekdo-images.com/abc${id}__thumb/img/sig=/fit-in/200x150/filters:strip_icc()/pic${id}.jpg</thumbnail>
+        <image>https://cf.geekdo-images.com/abc${id}__original/img/sig=/0x0/filters:format(jpeg)/pic${id}.jpg</image></item>`).join('')}</items>`;
+      return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization', 'content-type': 'text/xml' }, body });
+    });
+    const imgs = [];
+    await c.route('https://cf.geekdo-images.com/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }); });
+    await p.evaluate(async () => {
+      localStorage.setItem('leeway-spielekompass-bgg', 'testtoken1234567890abcd');
+      const s = window.__leeway.store;
+      await s.create('games', { title: 'Mit Bild', bggId: 11, bggImage: 'https://cf.geekdo-images.com/vorhanden__thumb/img/x=/fit-in/200x150/pic1.jpg', recognition: { status: 'done' } });
+      await s.create('games', { title: 'Ohne Bild', bggId: 22, recognition: { status: 'done' } });
+      await s.create('games', { title: 'Fremdes Bild', bggImage: 'https://boese.example/bild.jpg', recognition: { status: 'done' } });
+    });
+    await p.reload();
+    await p.waitForSelector('.view-games');
+    await p.click('[data-g-form="verleih"] [type="submit"]');
+    const url = await p.inputValue('[data-verleih-link]');
+    assert(bggCalls.length === 1 && bggCalls[0].includes('id=22'), 'Nur das fehlende Bild sollte geholt werden: ' + bggCalls.join(' | '));
+    const stored = await p.evaluate(() => window.__leeway.store.list('games').find((g) => g.title === 'Ohne Bild').bggImage);
+    assert(stored.includes('__thumb'), 'Vorschaubild nicht gemerkt: ' + stored);
+    assert((await p.textContent('#verbindung-verleih')).includes('davon 2 mit Bild'), 'Anzahl der Bilder fehlt');
+
+    const g = await c.newPage();
+    await g.goto(url);
+    await g.waitForSelector('.guest-card');
+    await g.waitForFunction(() => document.querySelectorAll('.guest-card .cover.has-image').length === 2);
+    const srcs = await g.$$eval('.guest-card img', (els) => els.map((e) => e.getAttribute('src')));
+    assert(srcs.length === 2 && srcs.every((x) => x.startsWith('https://cf.geekdo-images.com/')), 'Bilder falsch: ' + srcs.join(' | '));
+    assert(!imgs.some((u) => !u.startsWith('https://cf.geekdo-images.com/')), 'Fremder Bildserver');
+    assert((await g.textContent('.guest-foot')).includes('BoardGameGeek'), 'Hinweis auf BoardGameGeek fehlt');
+    // Manipulierte Bildangaben im Link führen nicht zu fremden Servern.
+    const bad = await g.evaluate(async () => {
+      const m = await import('./js/components/verleih.js');
+      return ['../x', '//boese.example/a.jpg', 'a"onerror="x', 'https://boese.example/a.jpg'].map(m.imageUrl);
+    });
+    assert(bad.every((x) => x === ''), 'Manipulierte Bildadresse durchgelassen: ' + bad.join(' | '));
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Verleih-Link: unvollständiger Link zeigt einen verständlichen Hinweis', async () => {
     const c = await browser.newContext({ locale: 'de-DE' });
     const g = await c.newPage();
