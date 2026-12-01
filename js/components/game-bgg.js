@@ -88,6 +88,7 @@ export async function fetchBggThing(id) {
   }
   const weight = Number.parseFloat(val(item, 'statistics averageweight'));
   const image = (item.querySelector(':scope > image')?.textContent || '').trim();
+  const thumb = (item.querySelector(':scope > thumbnail')?.textContent || '').trim();
   const base = item.getAttribute('type') === 'boardgameexpansion'
     ? [...item.querySelectorAll('link[type="boardgameexpansion"][inbound="true"]')].map((l) => int(l.getAttribute('id'))).find(Boolean) || null
     : null;
@@ -97,6 +98,8 @@ export async function fetchBggThing(id) {
     baseGameId: base,
     // Titelbild der Schachtel bei BoardGameGeek (nur die Adresse, das Bild lädt die App bei Bedarf).
     image: /^https:\/\//.test(image) ? image : '',
+    // Kleines Vorschaubild (für den Verleih-Link, lädt schnell).
+    thumb: /^https:\/\//.test(thumb) ? thumb : '',
     name: val(item, 'name[type="primary"]'),
     year: int(val(item, 'yearpublished')),
     playersMin: int(val(item, 'minplayers')),
@@ -115,6 +118,25 @@ export async function fetchBggThing(id) {
       .map((l) => ({ bggId: int(l.getAttribute('id')), name: l.getAttribute('value') || '' }))
       .filter((x) => x.bggId && x.name && !/fan expansion/i.test(x.name)),
   };
+}
+
+/**
+ * Vorschaubilder mehrerer Spiele auf einmal (bis zu 20 Nummern je Abfrage).
+ * Für den Verleih-Link: Liefert Map BGG-Nummer → Bildadresse.
+ */
+export async function fetchBggImages(ids, onProgress = () => {}) {
+  const out = new Map();
+  const list = [...new Set(ids.filter(Boolean))];
+  for (let i = 0; i < list.length; i += 20) {
+    const doc = await bggGet(`/thing?id=${list.slice(i, i + 20).join(',')}`);
+    for (const item of doc.querySelectorAll('items > item')) {
+      const id = int(item.getAttribute('id'));
+      const url = (item.querySelector(':scope > thumbnail')?.textContent || item.querySelector(':scope > image')?.textContent || '').trim();
+      if (id && /^https:\/\//.test(url)) out.set(id, url);
+    }
+    onProgress(Math.min(i + 20, list.length), list.length);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- Regeln: BGG → Spielekompass

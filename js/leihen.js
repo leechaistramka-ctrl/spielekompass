@@ -37,8 +37,10 @@ function statusBadge(g) {
 }
 
 function coverOf(g, cls = '') {
+  // Bild direkt von BoardGameGeek; lädt erst, wenn die Karte in Sichtweite kommt. Ohne Bild: Anfangsbuchstaben.
   return `<div class="cover ${cls}">
     <span class="cover-initials" aria-hidden="true">${esc(String(g.title || '?').replace(/^(die|der|das|the)\s+/i, '').slice(0, 2).toUpperCase())}</span>
+    ${g.image ? `<img alt="" src="${esc(g.image)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-remote>` : ''}
   </div>`;
 }
 
@@ -134,7 +136,7 @@ function render() {
     </section>
     <div data-results>${resultsHTML()}</div>
     <p class="small muted guest-foot">Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.
-      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies, zählt keine Besuche und überträgt nichts.</p>`;
+      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${games.some((g) => g.image) ? 'Die Titelbilder lädt dein Browser direkt von BoardGameGeek (USA); dabei wird deine IP-Adresse übertragen.' : 'Sie überträgt nichts.'}</p>`;
 }
 
 const refresh = () => {
@@ -295,5 +297,13 @@ async function start() {
   render();
   document.documentElement.classList.add('is-ready');
 }
+
+// Geladene Bilder einblenden; fehlgeschlagene entfernen, dann bleiben die Anfangsbuchstaben.
+document.addEventListener('load', (e) => {
+  if (e.target.matches?.('img[data-remote]')) e.target.closest('.cover')?.classList.add('has-image');
+}, true);
+document.addEventListener('error', (e) => {
+  if (e.target.matches?.('img[data-remote]')) e.target.remove();
+}, true);
 
 start();

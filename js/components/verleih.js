@@ -17,6 +17,7 @@
  */
 import { todayISO } from '../core/utils.js';
 import { DEFAULT_REMIND, daysSince } from './play-data.js';
+import { hasBggToken, fetchBggImages } from './game-bgg.js';
 
 const CONF_KEY = 'leeway-spielekompass-verleih';
 export const LINK_VERSION = 1;
@@ -82,35 +83,70 @@ export async function unpack(str) {
 /**
  * Nur diese Angaben verlassen das Gerät, als kompakte Liste:
  * [kurzeKennung, Titel, SpielerMin, SpielerMax, DauerMin, DauerMax, Alter, Spielart, Mechaniken, Kompetenzen,
- *  verliehen (1/0), zurück bis, beste Spielerzahl, Jahr, BGG-Nummer]
+ *  verliehen (1/0), zurück bis, beste Spielerzahl, Jahr, BGG-Nummer, Bild]
+ * Bild = Adresse des Titelbilds bei BoardGameGeek ohne „https://cf.geekdo-images.com/“ (eigene Fotos passen nicht in einen Link).
  */
+export const IMG_HOST = 'https://cf.geekdo-images.com/';
+/** Nur Bilder von BoardGameGeek, gekürzt um den immer gleichen Anfang. */
+export function imagePath(g) {
+  const url = String(g.bggImage || (g.coverSource === 'bgg' ? g.coverUrl : '') || '');
+  return url.startsWith(IMG_HOST) ? url.slice(IMG_HOST.length) : '';
+}
+/** Gekürzte Adresse → vollständige Adresse (nur BoardGameGeek, keine fremden Server). */
+export function imageUrl(path) {
+  const p = String(path || '');
+  if (!p || /^[/\\]|:\/\/|\.\.|[\s"'<>]/.test(p)) return '';
+  try {
+    const u = new URL(IMG_HOST + p);
+    return u.origin + '/' === IMG_HOST ? u.href : '';
+  } catch { return ''; }
+}
 export const shortId = (id) => String(id).replace(/-/g, '').slice(0, SHORT_ID);
 
 export function snapshotRow(g) {
   return [
     shortId(g.id), g.title, g.playersMin || 0, g.playersMax || 0, g.durationMin || 0, g.durationMax || 0, g.ageMin || 0,
     g.category || '', g.mechanics || [], g.competences || [], g.loan ? 1 : 0, g.loan?.until || '', g.playersBest || '', g.year || 0, g.bggId || 0,
+    imagePath(g),
   ];
 }
 
 export function rowToGame(r) {
-  const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId] = r;
+  const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
     category: category || '', mechanics: Array.isArray(mechanics) ? mechanics : [], competences: Array.isArray(competences) ? competences : [],
     status: lent ? 'verliehen' : 'frei', bis: bis || '', playersBest: playersBest || '', year: year || null, bggId: bggId || null,
+    image: imageUrl(img),
   };
 }
 
 export const shareableGames = (store) => store.list('games').filter((g) => !g.sample && g.title && g.title !== 'Neues Spiel');
 
-/** Baut den Link für Gäste. Liefert { url, count }. */
+/**
+ * Holt fehlende Bilder von BoardGameGeek (nur mit App-Schlüssel, nur für Spiele mit BGG-Nummer)
+ * und merkt sie sich am Spiel. Liefert die Zahl der ergänzten Bilder.
+ */
+export async function fillShareImages(store, onProgress) {
+  if (!hasBggToken()) return 0;
+  const missing = shareableGames(store).filter((g) => g.bggId && !imagePath(g));
+  if (!missing.length) return 0;
+  const found = await fetchBggImages(missing.map((g) => g.bggId), onProgress);
+  let n = 0;
+  for (const g of missing) {
+    const url = found.get(g.bggId);
+    if (url && store.get('games', g.id)) { await store.update('games', g.id, { bggImage: url }); n += 1; }
+  }
+  return n;
+}
+
+/** Baut den Link für Gäste. Liefert { url, count, images }. */
 export async function buildShareLink(store, { titel = '', kontakt = '' } = {}) {
   const games = shareableGames(store).sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
   const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map(snapshotRow) };
   const base = new URL('leihen.html', location.href.split('#')[0]).href;
-  return { url: `${base}#${await pack(data)}`, count: games.length };
+  return { url: `${base}#${await pack(data)}`, count: games.length, images: games.filter((g) => imagePath(g)).length };
 }
 
 /** Liest die Momentaufnahme aus dem „#“-Teil der Gast-Seite. */

@@ -317,6 +317,7 @@ async function coverFromUrl(url) {
  */
 export async function setCoverFromUrl(store, id, url) {
   const game = store.get('games', id);
+  if (game && url && !game.bggImage) await store.update('games', id, { bggImage: url });
   if (!game || game.cover || !url) return false;
   try {
     const blob = await coverFromUrl(url);
@@ -502,7 +503,9 @@ async function enrichOne(store, id) {
   }
   const cur = store.get('games', id);
   if (!cur) return;
-  await store.update('games', id, bggPatch(cur, data));
+  // bggImage: Bildadresse bei BoardGameGeek, auch bei eigenem Foto (der Verleih-Link zeigt dieses Bild).
+  const shareImg = data.thumb || data.image;
+  await store.update('games', id, { ...bggPatch(cur, data), ...(shareImg ? { bggImage: shareImg } : {}) });
   // Kein eigenes Foto: Titelbild des Spiels von BoardGameGeek nehmen.
   const after = store.get('games', id);
   if (after && !after.cover && data.image && (!after.coverUrl || after.coverSource === 'bgg')) await setCoverFromUrl(store, id, data.image);
