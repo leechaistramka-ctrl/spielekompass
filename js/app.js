@@ -10,6 +10,7 @@ import { esc } from './core/utils.js';
 import { openDialog, toast } from './core/ui.js';
 import { modules, findModule, NAV_GROUPS, START_MODULE } from './modules/index.js';
 import { legalLinksHTML } from './modules/legal.js';
+import { openAnfrageDialog } from './components/play-ui.js';
 
 // Hier wird festgelegt, WO die Daten liegen. Für den Heimserver später: anderen Adapter einsetzen.
 const store = new Store(new LocalStorageAdapter(APP.storageKey));
@@ -69,6 +70,13 @@ function openMoreSheet(activeId) {
 
 function render() {
   const route = parseRoute();
+  // Ausleihanfrage aus einer Nachricht (#/anfrage/<Code>): Kartei zeigen und Anfrage öffnen.
+  if (route.module === 'anfrage' && route.params[0]) {
+    const code = route.params[0];
+    navigate(START_MODULE);
+    setTimeout(() => openAnfrageDialog(store, code), 0);
+    return;
+  }
   const mod = findModule(route.module);
   if (!mod) {
     navigate(START_MODULE);

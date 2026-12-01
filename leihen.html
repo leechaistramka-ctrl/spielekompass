@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Spiele ausleihen · Spielekompass</title>
+  <meta name="description" content="Spielekompass von LEEWAY Studio: Spiele aus einer privaten Sammlung ansehen und ausleihen">
+  <meta name="theme-color" content="#193126">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <!-- Geheimer Link: Suchmaschinen sollen diese Seite nicht aufnehmen. -->
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="assets/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <script>
+    try { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/modules.css">
+</head>
+<body class="guest-body">
+  <main id="view" class="guest" tabindex="-1">
+    <noscript><p class="noscript">Diese Seite benötigt JavaScript.</p></noscript>
+  </main>
+  <script type="module" src="js/leihen.js"></script>
+</body>
+</html>

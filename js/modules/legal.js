@@ -124,6 +124,14 @@ export const datenschutz = {
           übertragen, aber keine Angaben aus deiner Kartei und keine Herkunftsadresse (Referrer). Es gelten die Datenschutzhinweise von BoardGameGeek
           (Übermittlung in ein Drittland). Das geschieht nur, wenn die Bildadresse aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek stammt.</p>
 
+          <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link enthält eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
+          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, sowie die Überschrift und den Kontakt, die du dafür einträgst. Fotos, Notizen, Labels und Namen
+          sind nicht enthalten. Diese Angaben stehen im Teil hinter „#“, den der Browser nicht an den Webhoster überträgt; es gibt keinen Server, auf dem sie liegen.
+          Wer den Link hat, kann sie lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
+          <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
+          auf dem eigenen Gerät (für die nächste Anfrage) und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
+          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
+
           <h2>3. Hosting</h2>
           <p>Die Anwendung wird bei folgendem Anbieter mit Sitz in der Europäischen Union bereitgestellt:</p>
           <p>${v(LEGAL.hostName)}<br>${v(LEGAL.hostAddress)}<br>Dienst: statichost.eu</p>

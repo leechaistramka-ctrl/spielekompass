@@ -1,6 +1,6 @@
 # Änderungsprotokoll
 
-## 1.7.0 – 01.12.2026
+## 1.8.0 – 01.12.2026
 **Regalfoto: viele Spiele auf einmal über die Schachtelrücken erfassen.**
 
 - Neuer Knopf **„Regal fotografieren“** in der Kartei (bis zu 4 Fotos auf einmal). Claude liest die Titel auf den Schachtelrücken, bestimmt das Spiel und ordnet es ein wie beim normalen Scan
@@ -10,6 +10,18 @@
 - **„Bitte prüfen“**: Unsichere Treffer stehen mit Hinweis in der Kartei, mit eigenem Filter. In der Ansicht des Spiels steht, was auf dem Rücken zu lesen war, dazu „Passt“, „Korrigieren“ und „Nicht meins, löschen“
 - Ablauf wie gewohnt ohne Zusatzkosten über die Claude-App (teilen, Antwort kopieren, „Antwort übernehmen“); mit Claude-API-Schlüssel vollautomatisch mit Websuche
 - Datenschutzerklärung ergänzt (Titelbilder vom Bildserver von BoardGameGeek)
+
+## 1.7.0 – 01.12.2026
+**Verleih-Link mit Ausleihanfrage, ganz ohne Server.**
+
+- In der Kartei unter „Verbindungen → Verleih-Link“ erzeugst du einen Link zu deiner Kartei. Wer ihn bekommt, kann deine Spiele durchsuchen und filtern (Gruppengröße, Alter, Zeit, Kompetenzen, Spielart, „Nur freie Spiele“) und sieht, welche gerade verliehen sind und bis wann
+- Sichtbar sind Titel, Spielerzahl, Dauer, Alter und Einordnung. Nicht dabei: Fotos, Notizen, Labels, Namen, Spielprotokoll und Spieleabende
+- Optional: eine Überschrift („Spiele von Anna“) und deine Handynummer oder E-Mail, damit Anfragen direkt bei dir landen
+- **Ausleihe anfragen**: Name, Von, Bis und eine Nachricht eintragen. Daraus wird eine fertige Nachricht, die die Person per WhatsApp, SMS, E-Mail oder Teilen-Menü an dich schickt
+- **Anfrage übernehmen**: Den Link in der Nachricht antippen, oder die Nachricht kopieren und „Anfrage übernehmen“ tippen. „Annehmen und verleihen“ trägt den Verleih mit Rückgabedatum ein; die Erinnerung kommt einen Tag nach dem vereinbarten Ende
+- Der Link ist eine Momentaufnahme: Er aktualisiert sich nicht von selbst, bei Bedarf einen neuen schicken. Es gibt keine echte Reservierung
+- Am verliehenen Spiel steht jetzt „zurück bis …“, wenn ein Rückgabedatum vereinbart ist
+- Datenschutzerklärung ergänzt (Verleih-Link, Ausleihanfragen)
 
 ## 1.6.0 – 28.11.2026
 **Realistische Spielzeiten im Spieleabend-Planer.** Bisher plante der Abend mit der Angabe auf der Schachtel, die bei komplexen Spielen viel zu knapp ist (Pandemie: 45 statt eher 90–120 Minuten).

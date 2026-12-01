@@ -1,0 +1,196 @@
+/**
+ * Spielekompass: Verleih-Link mit Ausleihanfrage – ganz ohne Server.
+ *
+ * Ablauf:
+ *   1. Du erzeugst in der App einen Link. Er enthält eine Momentaufnahme deiner Kartei (gepackt hinter „#“):
+ *      Titel, Spielerzahl, Dauer, Alter, Einordnung und ob ein Spiel frei oder verliehen ist.
+ *      Nicht dabei: Fotos, Notizen, Labels, Namen, Spielprotokoll, Spieleabende.
+ *      Der Teil hinter „#“ wird vom Browser nie an den Webhoster geschickt. Es liegt also nichts im Netz.
+ *   2. Gäste öffnen den Link (leihen.html), filtern und tippen „Ausleihe anfragen“. Dann öffnet sich
+ *      WhatsApp, SMS, E-Mail oder das Teilen-Menü mit einer fertigen Nachricht an dich.
+ *      In der Nachricht steht ein Anfrage-Link bzw. -Code.
+ *   3. Du tippst den Anfrage-Link an oder kopierst die Nachricht und tippst in der Kartei „Anfrage übernehmen“.
+ *      „Annehmen“ trägt den Verleih mit Rückgabedatum ein.
+ *
+ * Grenzen: Der Link aktualisiert sich nicht von selbst (bei Bedarf neuen Link schicken), und es gibt
+ * keine echte Reservierung (zwei Personen können dasselbe Spiel anfragen; du entscheidest).
+ */
+import { todayISO } from '../core/utils.js';
+import { DEFAULT_REMIND, daysSince } from './play-data.js';
+
+const CONF_KEY = 'leeway-spielekompass-verleih';
+export const LINK_VERSION = 1;
+export const ANFRAGE_MARK = 'spielekompass-anfrage';
+const SHORT_ID = 8; // so viele Zeichen der Spiel-Kennung reichen, um das Spiel wiederzufinden
+
+// ---------------------------------------------------------------- Einstellungen auf dem Gerät
+/** Name der Sammlung und Kontakt für Anfragen. Nur auf diesem Gerät, nicht Teil von Sicherungen. */
+export function getVerleih() {
+  try { return JSON.parse(localStorage.getItem(CONF_KEY) || 'null') || {}; } catch { return {}; }
+}
+export function setVerleih(patch) {
+  const next = { ...getVerleih(), ...patch };
+  try { localStorage.setItem(CONF_KEY, JSON.stringify(next)); } catch { /* privater Modus */ }
+  return next;
+}
+
+/** Art des Kontakts: 'mail', 'tel' oder '' (dann nur Teilen-Menü bzw. Kopieren). */
+export function kontaktArt(k) {
+  const s = String(k || '').trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return 'mail';
+  if (/^\+?\d{6,16}$/.test(s.replace(/[\s/()-]/g, ''))) return 'tel';
+  return '';
+}
+export const telDigits = (k) => String(k || '').replace(/[^\d+]/g, '');
+
+// ---------------------------------------------------------------- Packen und Entpacken
+const toB64url = (bytes) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const fromB64url = (str) => {
+  const s = String(str).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(s + '='.repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+async function pipe(bytes, stream) {
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await out.arrayBuffer());
+}
+const canZip = () => typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+
+/** Objekt → kurzer Text für die Adresse. „z“ = gepackt, „j“ = ungepackt (ältere Browser). */
+export async function pack(obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  if (canZip()) {
+    try { return `z${toB64url(await pipe(raw, new CompressionStream('deflate-raw')))}`; } catch { /* ungepackt */ }
+  }
+  return `j${toB64url(raw)}`;
+}
+export async function unpack(str) {
+  const s = String(str || '').trim();
+  let bytes = fromB64url(s.slice(1));
+  if (s[0] === 'z') {
+    if (!canZip()) throw new Error('Dieser Browser ist zu alt für den Link. Bitte Safari, Chrome oder Firefox aktualisieren.');
+    bytes = await pipe(bytes, new DecompressionStream('deflate-raw'));
+  } else if (s[0] !== 'j') throw new Error('Unbekanntes Format.');
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+// ---------------------------------------------------------------- Momentaufnahme der Kartei
+/**
+ * Nur diese Angaben verlassen das Gerät, als kompakte Liste:
+ * [kurzeKennung, Titel, SpielerMin, SpielerMax, DauerMin, DauerMax, Alter, Spielart, Mechaniken, Kompetenzen,
+ *  verliehen (1/0), zurück bis, beste Spielerzahl, Jahr, BGG-Nummer]
+ */
+export const shortId = (id) => String(id).replace(/-/g, '').slice(0, SHORT_ID);
+
+export function snapshotRow(g) {
+  return [
+    shortId(g.id), g.title, g.playersMin || 0, g.playersMax || 0, g.durationMin || 0, g.durationMax || 0, g.ageMin || 0,
+    g.category || '', g.mechanics || [], g.competences || [], g.loan ? 1 : 0, g.loan?.until || '', g.playersBest || '', g.year || 0, g.bggId || 0,
+  ];
+}
+
+export function rowToGame(r) {
+  const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId] = r;
+  return {
+    id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
+    durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
+    category: category || '', mechanics: Array.isArray(mechanics) ? mechanics : [], competences: Array.isArray(competences) ? competences : [],
+    status: lent ? 'verliehen' : 'frei', bis: bis || '', playersBest: playersBest || '', year: year || null, bggId: bggId || null,
+  };
+}
+
+export const shareableGames = (store) => store.list('games').filter((g) => !g.sample && g.title && g.title !== 'Neues Spiel');
+
+/** Baut den Link für Gäste. Liefert { url, count }. */
+export async function buildShareLink(store, { titel = '', kontakt = '' } = {}) {
+  const games = shareableGames(store).sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
+  const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map(snapshotRow) };
+  const base = new URL('leihen.html', location.href.split('#')[0]).href;
+  return { url: `${base}#${await pack(data)}`, count: games.length };
+}
+
+/** Liest die Momentaufnahme aus dem „#“-Teil der Gast-Seite. */
+export async function readShareLink(hash) {
+  const code = String(hash || '').replace(/^#/, '');
+  if (!code) throw new Error('Dieser Link ist unvollständig. Bitte den ganzen Link öffnen, so wie du ihn bekommen hast.');
+  let data;
+  try { data = await unpack(code); } catch (err) {
+    throw new Error(/alt/.test(err.message) ? err.message : 'Dieser Link ist beschädigt oder unvollständig. Bitte den ganzen Link öffnen, so wie du ihn bekommen hast.');
+  }
+  if (!data || !Array.isArray(data.g)) throw new Error('Dieser Link enthält keine Kartei.');
+  return { titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title) };
+}
+
+// ---------------------------------------------------------------- Anfrage
+/** Anfrage → Code (für Link und Nachricht). */
+export const encodeAnfrage = (a) => pack({
+  v: LINK_VERSION, g: a.gameId, t: a.gameTitle, n: a.name, von: a.von, bis: a.bis, m: a.nachricht || '', at: todayISO(),
+});
+
+/** Anfrage-Link zurück in die App des Besitzers. */
+export function anfrageLink(code, base = location.href) {
+  return `${new URL('index.html', base.split('#')[0]).href}#/anfrage/${code}`;
+}
+
+const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+export async function decodeAnfrage(code) {
+  let d;
+  try { d = await unpack(code); } catch { throw new Error('Diese Anfrage ist beschädigt. Bitte die ganze Nachricht kopieren.'); }
+  if (!d || typeof d.g !== 'string' || !d.n || !isDate(d.von) || !isDate(d.bis)) throw new Error('Diese Anfrage ist unvollständig.');
+  return {
+    gameId: d.g.slice(0, 40), gameTitle: String(d.t || '').slice(0, 120), name: String(d.n).trim().slice(0, 60),
+    von: d.von, bis: d.bis < d.von ? d.von : d.bis, nachricht: String(d.m || '').slice(0, 500), at: isDate(d.at) ? d.at : '',
+    code,
+  };
+}
+
+/** Sucht in einem beliebigen Text (Nachricht, Link) den Anfrage-Code. */
+export function findAnfrageCode(text) {
+  const s = String(text || '');
+  const m = s.match(/#\/anfrage\/([zj][\w-]{8,})/) || s.match(new RegExp(`${ANFRAGE_MARK}:\\s*([zj][\\w-]{8,})`));
+  return m ? m[1] : '';
+}
+
+/** Die fertige Nachricht, die der Gast verschickt. */
+export function anfrageText(a, link, { kurz = (iso) => iso } = {}) {
+  return [
+    `Hallo! Ich würde gern „${a.gameTitle}“ vom ${kurz(a.von)} bis ${kurz(a.bis)} ausleihen.`,
+    a.nachricht ? `\n${a.nachricht}` : '',
+    `\nViele Grüße\n${a.name}`,
+    `\n\nZum Übernehmen in den Spielekompass:\n${link}`,
+  ].join('');
+}
+
+/** Spiel zur Anfrage finden: über die kurze Kennung, sonst über den Titel. */
+export function findGame(store, a) {
+  const games = store.list('games');
+  return games.find((g) => shortId(g.id) === a.gameId)
+    || games.find((g) => String(g.title).toLowerCase() === String(a.gameTitle).toLowerCase()) || null;
+}
+
+/** Daten für den Verleih-Eintrag aus einer Anfrage (reine Logik, ohne Speicher). */
+export function loanFromAnfrage(a, personId, today = todayISO()) {
+  const since = a.von > today ? a.von : today;
+  const days = daysSince(since, a.bis);
+  return {
+    personId, name: a.name, since, until: a.bis,
+    // Erinnern, wenn das Spiel einen Tag nach dem vereinbarten Ende noch nicht zurück ist.
+    remindDays: days != null && days >= 0 ? days + 1 : DEFAULT_REMIND,
+    snoozeUntil: null, viaLink: true,
+  };
+}
+
+/** Annehmen: Person anlegen bzw. finden und Spiel als verliehen eintragen. */
+export async function acceptAnfrage(store, a) {
+  const game = findGame(store, a);
+  if (!game) throw new Error('Dieses Spiel gibt es in der Kartei nicht mehr.');
+  const existing = store.list('people').find((p) => p.name.toLowerCase() === a.name.toLowerCase());
+  const person = existing || await store.create('people', { name: a.name, kind: 'person' });
+  await store.update('games', game.id, { loan: loanFromAnfrage(a, person.id) });
+  return game;
+}
