@@ -1249,6 +1249,83 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Verleih-Link: Momentaufnahme ohne private Angaben, Gast filtert und fragt an, Anfrage wird zum Verleih', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE.replace(/\/$/, '') });
+    await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      await s.create('games', { title: 'Pandemie', playersMin: 2, playersMax: 4, durationMin: 45, ageMin: 8, category: 'kenner', mechanics: ['kooperativ'], competences: ['zusammenarbeit'], notes: 'NOTIZ-GEHEIM', labels: ['favorit'], recognition: { status: 'done' } });
+      const d = await s.create('games', { title: 'Dixit', playersMin: 3, playersMax: 8, durationMin: 30, ageMin: 8, category: 'familie', competences: ['kreativitaet'], recognition: { status: 'done' } });
+      await s.update('games', d.id, { loan: { personId: 'x', name: 'NAME-GEHEIM', since: '2026-11-01', until: '2099-12-24', remindDays: 0 } });
+      await s.create('games', { title: 'Beispiel', sample: true });
+    });
+    await p.fill('#verleih-titel', 'Spiele von Anna');
+    await p.fill('#verleih-kontakt', '0171 1234567');
+    await p.click('[data-g-form="verleih"] [type="submit"]');
+    const url = await p.inputValue('[data-verleih-link]');
+    assert(url.includes('/leihen.html#z') || url.includes('/leihen.html#j'), 'Link falsch: ' + url);
+    assert(!/GEHEIM|Pandemie/.test(decodeURIComponent(url)), 'Link enthält Klartext oder private Angaben');
+
+    const g = await c.newPage();
+    const errs = [];
+    g.on('pageerror', (e) => errs.push(e.message));
+    await g.goto(url);
+    await g.waitForSelector('.guest-card');
+    const html = await g.content();
+    assert(!/GEHEIM|favorit|Beispiel/.test(html), 'Gast sieht private Angaben oder Beispielspiele');
+    assert((await g.textContent('h1')) === 'Spiele von Anna', 'Überschrift fehlt');
+    assert((await g.locator('.guest-card').count()) === 2, 'Anzahl Spiele falsch');
+    assert((await g.textContent('.guest-card:has-text("Dixit")')).includes('verliehen bis'), 'Verliehen-Status fehlt');
+    await g.click('[data-t="frei"]');
+    assert((await g.locator('.guest-card').count()) === 1, 'Filter „Nur freie Spiele“ wirkt nicht');
+    await g.click('.guest-card:has-text("Pandemie")');
+    await g.click('[data-ask]');
+    await g.fill('dialog[open] [name="name"]', 'Ben Gast');
+    await g.fill('dialog[open] [name="von"]', '2099-01-05');
+    await g.fill('dialog[open] [name="bis"]', '2099-01-12');
+    await g.fill('dialog[open] [name="nachricht"]', 'Für die Jugendgruppe');
+    await g.click('dialog[open] [type="submit"]');
+    await g.waitForSelector('.sheet-send');
+    const text = await g.evaluate(() => window.__leihen.lastText);
+    assert(text.includes('„Pandemie“') && text.includes('Ben Gast') && text.includes('#/anfrage/'), 'Nachricht unvollständig: ' + text);
+    const wa = await g.getAttribute('[data-send="whatsapp"]', 'href');
+    assert(wa.startsWith('https://wa.me/491711234567?text='), 'WhatsApp-Link falsch: ' + wa);
+    assert(errs.length === 0, errs.join(' | '));
+
+    // Weg 1: Anfrage-Link antippen
+    await p.goto(text.match(/http\S+#\/anfrage\/\S+/)[0]);
+    await p.waitForSelector('.sheet-anfrage');
+    assert((await p.textContent('.sheet-anfrage')).includes('Ben Gast'), 'Anfrage zeigt den Namen nicht');
+    await p.click('[data-anfrage-ok]');
+    await p.waitForFunction(() => window.__leeway.store.list('games').some((x) => x.title === 'Pandemie' && x.loan));
+    const loan = await p.evaluate(() => window.__leeway.store.list('games').find((x) => x.title === 'Pandemie').loan);
+    assert(loan.name === 'Ben Gast' && loan.since === '2099-01-05' && loan.until === '2099-01-12' && loan.remindDays === 8, 'Verleih falsch: ' + JSON.stringify(loan));
+    assert(await p.evaluate(() => window.__leeway.store.list('people').some((x) => x.name === 'Ben Gast')), 'Person nicht angelegt');
+    assert(p.url().endsWith('#/games'), 'Nach der Anfrage nicht in der Kartei: ' + p.url());
+
+    // Weg 2: Nachricht kopieren und „Anfrage übernehmen“
+    await p.evaluate((t) => navigator.clipboard.writeText(t), text);
+    await p.click('[data-g="anfrage-paste"]');
+    await p.waitForSelector('.sheet-anfrage .due-warn');
+    await p.click('dialog[open] [data-close]');
+    // Weg 3: von Hand einfügen, fremder Text wird abgewiesen
+    await p.click('.verleih-more summary').catch(() => {});
+    await p.fill('#anfrage-text', 'Hallo, nur eine normale Nachricht');
+    await p.click('[data-g-form="anfrage"] [type="submit"]');
+    assert((await p.locator('dialog.sheet-anfrage[open]').count()) === 0, 'Fremder Text sollte keine Anfrage öffnen');
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
+  await test('Verleih-Link: unvollständiger Link zeigt einen verständlichen Hinweis', async () => {
+    const c = await browser.newContext({ locale: 'de-DE' });
+    const g = await c.newPage();
+    await g.goto(BASE + 'leihen.html#zkaputt');
+    await g.waitForSelector('.empty');
+    assert((await g.textContent('.empty')).includes('beschädigt'), 'Hinweis fehlt');
+    await c.close();
+  });
+
   await test('Einzeldatei (dist/Spielekompass.html) läuft ohne Server, Daten bleiben erhalten', async () => {
     require('child_process').execFileSync('node', [path.join(__dirname, '../tools/build-single-html.cjs')]);
     const file = 'file://' + path.join(__dirname, '../dist/Spielekompass.html');

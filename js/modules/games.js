@@ -16,7 +16,8 @@ import {
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
-import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName } from '../components/play-ui.js';
+import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog } from '../components/play-ui.js';
+import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames } from '../components/verleih.js';
 
 const status = (g) => g.recognition?.status || 'open';
 const isBusy = (g) => ['queued', 'running'].includes(status(g));
@@ -291,8 +292,51 @@ function claudePanelHTML() {
   </div>`;
 }
 
-const apiPanelHTML = () => `<section class="panel api-panel">
+// Zuletzt erzeugter Verleih-Link (nur solange die App offen ist; er lässt sich jederzeit neu erzeugen).
+let lastLink = null;
+
+function verleihPanelHTML(store) {
+  const v = getVerleih();
+  const n = shareableGames(store).length;
+  return `<div class="api-block" id="verbindung-verleih">
+    <h3>${icon('send')} Verleih-Link</h3>
+    <p class="muted small">Ein Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Er zeigt den Stand von dem Moment, in dem du ihn erzeugst, auch welche Spiele gerade verliehen sind.
+      Sichtbar sind Titel, Spielerzahl, Dauer, Alter und Einordnung. Nicht dabei: Fotos, Notizen, Labels, Namen, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
+    <form class="verleih-form" data-g-form="verleih">
+      <div class="form-grid">
+        <div class="field"><label for="verleih-titel">Überschrift für Gäste</label>
+          <input id="verleih-titel" name="titel" type="text" maxlength="60" value="${esc(v.titel || '')}" placeholder="z. B. Spiele von Anna" autocomplete="off"></div>
+        <div class="field"><label for="verleih-kontakt">Anfragen an</label>
+          <input id="verleih-kontakt" name="kontakt" type="text" maxlength="100" value="${esc(v.kontakt || '')}" placeholder="Handynummer oder E-Mail (optional)" autocomplete="off">
+          <p class="hint">Steht dann im Link. Damit gehen Nachrichten direkt an dich.</p></div>
+      </div>
+      <div class="btn-row"><button type="submit" class="btn btn-primary" ${n ? '' : 'disabled'}>${icon('send')}<span>${lastLink ? 'Neuen Link erzeugen' : 'Verleih-Link erzeugen'}</span></button></div>
+    </form>
+    ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link>
+        <button type="button" class="btn btn-primary" data-g="verleih-copy">${icon('copy')}<span>Kopieren</span></button></div>
+      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))} · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
+      <div class="btn-row">
+        ${navigator.share ? `<button type="button" class="btn btn-ghost" data-g="verleih-share">${icon('share')}<span>Teilen …</span></button>` : ''}
+        <a class="btn btn-ghost" href="${esc(lastLink.url)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
+      </div>` : ''}
+    <h4 class="field-label">Anfrage bekommen?</h4>
+    <p class="muted small">Tippe den Link in der Nachricht an. Öffnet er sich nicht in dieser App, kopiere die ganze Nachricht und tippe hier auf „Anfrage übernehmen“.</p>
+    <div class="btn-row">
+      ${canReadClipboard() ? `<button type="button" class="btn btn-ghost" data-g="anfrage-paste">${icon('upload')}<span>Anfrage übernehmen</span></button>` : ''}
+    </div>
+    <details class="small verleih-more" ${canReadClipboard() ? '' : 'open'}><summary>Nachricht von Hand einfügen</summary>
+      <form class="api-form" data-g-form="anfrage">
+        <label class="visually-hidden" for="anfrage-text">Nachricht mit der Anfrage</label>
+        <textarea id="anfrage-text" name="text" rows="3" placeholder="Nachricht hier einfügen"></textarea>
+        <button type="submit" class="btn btn-ghost">${icon('check')}<span>Übernehmen</span></button>
+      </form>
+    </details>
+  </div>`;
+}
+
+const apiPanelHTML = (store) => `<section class="panel api-panel">
   <h2>${icon('settings')} Verbindungen</h2>
+  ${verleihPanelHTML(store)}
   ${bggPanelHTML()}
   ${claudePanelHTML()}
 </section>`;
@@ -343,7 +387,7 @@ function renderList(root, store) {
         <label class="btn btn-ghost file-btn">${icon('upload')}<span>Kartei einspielen …</span><input type="file" accept="application/json,.json" data-g="import" class="visually-hidden"></label>
       </div>
     </section>` : ''}
-    <div data-api>${apiPanelHTML()}</div>`;
+    <div data-api>${apiPanelHTML(store)}</div>`;
   hydrateCovers(root);
   resumeRecognition(store);
 
@@ -362,12 +406,31 @@ function renderList(root, store) {
   root.__count = games.length;
 
   root.addEventListener('submit', async (e) => {
+    if (e.target.dataset.gForm === 'verleih') {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim() });
+      try {
+        lastLink = await buildShareLink(store, v);
+        root.querySelector('#verbindung-verleih').outerHTML = verleihPanelHTML(store);
+        toast(`Verleih-Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
+      } catch (err) { toast(err.message, 'danger'); }
+      return;
+    }
+    if (e.target.dataset.gForm === 'anfrage') {
+      e.preventDefault();
+      const code = findAnfrageCode(new FormData(e.target).get('text'));
+      if (!code) { toast('In diesem Text steckt keine Ausleihanfrage. Bitte die ganze Nachricht einfügen.', 'danger'); return; }
+      e.target.reset();
+      await openAnfrageDialog(store, code);
+      return;
+    }
     if (e.target.dataset.gForm === 'bgg') {
       e.preventDefault();
       const token = String(new FormData(e.target).get('token') || '').trim();
       if (!/^[\w.-]{16,}$/.test(token)) { toast('Das sieht nicht wie ein App-Schlüssel von BoardGameGeek aus.', 'danger'); return; }
       setBggToken(token);
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML();
+      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
       const n = await enqueueBgg(store, store.list('games').filter((g) => !g.sample));
       toast(n ? `BoardGameGeek verbunden – ${plural(n, 'Spiel wird', 'Spiele werden')} abgeglichen` : 'BoardGameGeek verbunden');
       refresh();
@@ -378,7 +441,7 @@ function renderList(root, store) {
     const key = String(new FormData(e.target).get('key') || '').trim();
     if (!/^sk-ant-[\w-]{10,}$/.test(key)) { toast('Das sieht nicht wie ein API-Schlüssel aus (beginnt mit „sk-ant-“).', 'danger'); return; }
     setApiKey(key);
-    root.querySelector('[data-api]').innerHTML = apiPanelHTML();
+    root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
     refresh();
     toast('Automatische Erkennung ist aktiv');
   });
@@ -492,7 +555,7 @@ function renderList(root, store) {
     if (a === 'recognize-open') await recognize(store, store.list('games').filter((g) => !isBusy(g) && !isRecognized(g)));
     if (a === 'bgg-remove') {
       setBggToken('');
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML();
+      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
       toast('Schlüssel entfernt');
     }
     if (a === 'bgg-all') {
@@ -501,14 +564,35 @@ function renderList(root, store) {
     }
     if (a === 'api-remove') {
       setApiKey('');
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML();
+      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
       refresh();
       toast('Schlüssel entfernt');
     }
     if (a === 'export') {
       try { toast(`${plural(await exportKartei(store), 'Spiel', 'Spiele')} exportiert`); } catch (err) { toast(err.message, 'danger'); }
     }
+    if (a.startsWith('verleih-') || a === 'anfrage-paste') await verleihAction(root, store, a);
   });
+}
+
+/** Knöpfe rund um den Verleih-Link. */
+async function verleihAction(root, store, a) {
+  if (a === 'verleih-copy' && lastLink) {
+    try { await navigator.clipboard.writeText(lastLink.url); toast('Link kopiert'); } catch {
+      root.querySelector('[data-verleih-link]')?.select();
+      toast('Link markiert – jetzt kopieren', 'info');
+    }
+  }
+  if (a === 'verleih-share' && lastLink) {
+    try { await navigator.share({ title: getVerleih().titel || 'Meine Spiele', text: 'Hier kannst du meine Spiele ansehen und eine Ausleihe anfragen:', url: lastLink.url }); } catch { /* abgebrochen */ }
+  }
+  if (a === 'anfrage-paste') {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch { toast('Kein Zugriff auf die Zwischenablage. Füge die Nachricht unten von Hand ein.', 'info'); return; }
+    const code = findAnfrageCode(text);
+    if (!code) { toast('In der Zwischenablage steckt keine Ausleihanfrage. Bitte die ganze Nachricht kopieren.', 'danger'); return; }
+    await openAnfrageDialog(store, code);
+  }
 }
 
 // ================================================================= Detail
@@ -782,7 +866,7 @@ function useHTML(store, g) {
     <section class="panel game-loan ${loan ? 'is-loaned' : ''}" aria-label="Verleih">
       ${loan
         ? `<p class="loan-line"><span class="badge badge-loan">${icon('send')}Verliehen</span> <strong>an ${esc(loan.name)}</strong></p>
-          <p class="small muted" data-loan-info>seit ${esc(shortDate(loan.since))} · ${esc(agoText(daysSince(loan.since)))}${loan.remindDays ? ` · Erinnerung nach ${Math.round(loan.remindDays / 7)} Wochen` : ''}</p>
+          <p class="small muted" data-loan-info>seit ${esc(shortDate(loan.since))} · ${esc(agoText(daysSince(loan.since)))}${loan.until ? ` · zurück bis ${esc(shortDate(loan.until))}` : loan.remindDays ? ` · Erinnerung nach ${Math.round(loan.remindDays / 7)} Wochen` : ''}${loan.viaLink ? ' · über den Verleih-Link' : ''}</p>
           <div class="btn-row"><button type="button" class="btn btn-primary" data-g="loan-back">${icon('check')}<span>Ist zurück</span></button>
             <button type="button" class="btn btn-ghost" data-g="loan">${icon('edit')}<span>Ändern</span></button></div>`
         : `<div class="loan-line"><span class="small muted">In deiner Sammlung</span>

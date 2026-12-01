@@ -880,3 +880,32 @@ body[data-module="ideas"] .fab { display: none; }
 .people-admin li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .people-admin li > span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .people-admin .icon { width: 16px; height: 16px; }
+
+/* ---------- Verleih-Link: Seite für Gäste (leihen.html) und Anfragen in der Kartei ---------- */
+.guest {
+  max-width: var(--content-max); margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 22px) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 40px) max(16px, env(safe-area-inset-left));
+}
+.guest:focus { outline: none; }
+@media (min-width: 760px) { .guest { padding-left: max(28px, env(safe-area-inset-left)); padding-right: max(28px, env(safe-area-inset-right)); } }
+.guest .finder { margin-bottom: 18px; }
+.guest-card { font: inherit; text-align: left; padding: 0; cursor: pointer; width: 100%; }
+.guest-foot { margin-top: 18px; }
+.guest-loading { display: flex; align-items: center; gap: 10px; padding: 40px 0; }
+.guest-detail { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 12px; }
+.guest-detail p { margin: 0 0 8px; }
+.sheet-guest-game .field-label { margin-top: 14px; }
+.badge-free { background: rgba(179, 184, 143, .22); color: var(--good); }
+.badge-free .icon { width: 13px; height: 13px; }
+.share-link { display: flex; gap: 8px; align-items: stretch; margin: 8px 0; }
+.share-link input { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 12px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; }
+.send-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.send-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--surface-2); }
+.verleih-form { margin: 10px 0 6px; }
+.verleih-form .btn-row { margin-top: 12px; }
+.verleih-more { margin-top: 10px; }
+.verleih-more summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
+.verleih-more textarea { flex: 1; min-width: 0; min-height: 88px; padding: 10px 12px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; }
+#verbindung-verleih .field-label { margin-top: 16px; }
+.sheet-anfrage .badge { white-space: normal; line-height: 1.35; padding: 6px 10px; }
+.guest-controls { display: flex; flex-direction: column; gap: 20px; }

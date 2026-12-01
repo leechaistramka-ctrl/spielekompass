@@ -6,7 +6,8 @@
  * - „Was spiele ich heute?“
  */
 import { icon } from '../core/icons.js';
-import { esc, plural, todayISO } from '../core/utils.js';
+import { esc, plural, todayISO, formatDate } from '../core/utils.js';
+import { decodeAnfrage, findGame, acceptAnfrage } from './verleih.js';
 import { openDialog, toast } from '../core/ui.js';
 import { navigate } from '../core/router.js';
 import { coverHTML, hydrateCovers } from './game-ui.js';
@@ -106,12 +107,49 @@ export function openLoanDialog(store, game) {
     }
     if (e.target.closest('[data-loan-save]') && who.length) {
       await store.update('games', game.id, {
-        loan: { personId: who[0], name: personName(store, who[0]), since: loan?.since || todayISO(), remindDays: remind, snoozeUntil: null },
+        loan: { personId: who[0], name: personName(store, who[0]), since: loan?.since || todayISO(), remindDays: remind, snoozeUntil: null, until: loan?.until || null },
       });
       dlg.close();
       toast(`Verliehen an ${personName(store, who[0])}`);
     }
   });
+}
+
+// ================================================================= Ausleihanfrage über den Verleih-Link
+/** Zeigt eine Anfrage aus einer Nachricht (Code) und trägt sie auf Wunsch als Verleih ein. */
+export async function openAnfrageDialog(store, code) {
+  let a;
+  try { a = await decodeAnfrage(code); } catch (err) { toast(err.message, 'danger'); return null; }
+  const game = findGame(store, a);
+  const kurz = (iso) => formatDate(iso, { day: 'numeric', month: 'long' });
+  const busy = game?.loan && game.loan.name !== a.name;
+  const dlg = openDialog({
+    title: 'Ausleihanfrage',
+    subtitle: a.gameTitle || game?.title || '',
+    className: 'sheet-anfrage',
+    bodyHTML: `
+      <p><strong>${esc(a.name)}</strong> möchte <strong>${esc(game?.title || a.gameTitle)}</strong> ausleihen,<br>vom ${esc(kurz(a.von))} bis ${esc(kurz(a.bis))}.</p>
+      ${a.nachricht ? `<p><q>${esc(a.nachricht)}</q></p>` : ''}
+      ${!game ? '<p class="badge due-danger">Dieses Spiel gibt es in deiner Kartei nicht mehr.</p>' : ''}
+      ${busy ? `<p class="badge due-warn">Gerade verliehen an ${esc(game.loan.name)}. „Annehmen“ ersetzt diesen Eintrag.</p>` : ''}
+      ${game?.loan && !busy ? '<p class="badge due-warn">Schon an diese Person verliehen.</p>' : ''}
+      <p class="hint small">Annehmen trägt den Verleih mit Rückgabedatum ein. Eine Antwort an ${esc(a.name)} schickst du selbst, z. B. in derselben Unterhaltung. Wer deinen Verleih-Link hat, sieht die Änderung erst mit einem neuen Link.</p>`,
+  });
+  dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
+    <button type="button" class="btn btn-ghost" data-close>Später</button>
+    ${game ? `<button type="button" class="btn btn-primary" data-anfrage-ok>${icon('check')}<span>Annehmen und verleihen</span></button>` : ''}</footer>`);
+  dlg.querySelector('[data-anfrage-ok]')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const g = await acceptAnfrage(store, a);
+      dlg.close();
+      toast(`${g.title}: verliehen an ${a.name} bis ${kurz(a.bis)}`);
+    } catch (err) {
+      toast(err.message, 'danger');
+      e.currentTarget.disabled = false;
+    }
+  });
+  return dlg;
 }
 
 export async function returnLoan(store, game) {
