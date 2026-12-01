@@ -87,8 +87,16 @@ export async function fetchBggThing(id) {
     if (n && (votes.Best || 0) >= 3 && (votes.Best || 0) >= (votes.Recommended || 0) && (votes.Best || 0) >= (votes['Not Recommended'] || 0)) best.push(n);
   }
   const weight = Number.parseFloat(val(item, 'statistics averageweight'));
+  const image = (item.querySelector(':scope > image')?.textContent || '').trim();
+  const base = item.getAttribute('type') === 'boardgameexpansion'
+    ? [...item.querySelectorAll('link[type="boardgameexpansion"][inbound="true"]')].map((l) => int(l.getAttribute('id'))).find(Boolean) || null
+    : null;
   return {
     bggId: int(item.getAttribute('id')),
+    // Ist das eine Erweiterung, steht hier die Nummer ihres Grundspiels (sonst null).
+    baseGameId: base,
+    // Titelbild der Schachtel bei BoardGameGeek (nur die Adresse, das Bild lädt die App bei Bedarf).
+    image: /^https:\/\//.test(image) ? image : '',
     name: val(item, 'name[type="primary"]'),
     year: int(val(item, 'yearpublished')),
     playersMin: int(val(item, 'minplayers')),

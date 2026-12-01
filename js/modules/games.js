@@ -11,7 +11,7 @@ import {
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   exportKartei, importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, addShelfPhotos, shelfSummary,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
@@ -55,6 +55,11 @@ const setFolded = (v) => { try { if (v) localStorage.setItem(FOLD_KEY, '1'); els
 const PHOTO_INPUT = (label, cls = 'btn-primary', multiple = true) =>
   `<label class="btn ${cls} file-btn">${icon('camera')}<span>${esc(label)}</span>
     <input type="file" accept="image/*" ${multiple ? 'multiple' : ''} data-g="photos" class="visually-hidden"></label>`;
+
+// Regalfoto: nur die Schachtelrücken, Claude liest die Titel (mehrere Fotos möglich).
+const SHELF_INPUT = (cls = 'btn-ghost') =>
+  `<label class="btn ${cls} file-btn">${icon('list')}<span>Regal fotografieren</span>
+    <input type="file" accept="image/*" multiple data-g="shelf" class="visually-hidden"></label>`;
 
 const counted = (games, key) => {
   const m = new Map();
@@ -101,6 +106,7 @@ function controlsHTML(games) {
       <div class="chips wrap" role="group" aria-label="Meine Labels">
         ${LABELS.map((l) => chip('labels', l.id, l.label, filter.labels.includes(l.id), games.length ? labs.get(l.id) || 0 : null)).join('')}
         ${chip('labels', 'verliehen', 'Verliehen', filter.labels.includes('verliehen'), games.length ? games.filter((g) => g.loan).length : null)}
+        ${games.some((g) => g.check) || filter.labels.includes('pruefen') ? chip('labels', 'pruefen', 'Bitte prüfen', filter.labels.includes('pruefen'), games.filter((g) => g.check).length) : ''}
       </div>
     </div>
     <div class="finder-row">
@@ -156,6 +162,7 @@ function cardHTML({ game: g, hits, ideal, tight }) {
         ${g.category ? `<span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span>` : ''}
         ${(g.expansions || []).some((x) => x.owned) ? `<span class="badge badge-tag">+ ${esc(plural((g.expansions || []).filter((x) => x.owned).length, 'Erweiterung', 'Erweiterungen'))}</span>` : ''}
         ${(g.labels || []).map((l) => `<span class="badge badge-label label-${esc(l)}">${l === 'favorit' ? icon('star') : ''}${esc(labelLabel(l))}</span>`).join('')}
+        ${g.check ? `<span class="badge due-warn">${icon('info')}bitte prüfen</span>` : ''}
         ${g.loan ? `<span class="badge badge-loan">${icon('send')}bei ${esc(g.loan.name)}</span>` : ''}
         ${stats.get(g.id) ? `<span class="badge badge-played">${stats.get(g.id).count}× · zuletzt ${esc(shortDate(stats.get(g.id).last))}</span>` : ''}
         ${statusBadge(g)}
@@ -172,7 +179,7 @@ function resultsHTML(games) {
     return emptyStateHTML({
       iconName: 'dice', title: 'Noch keine Spiele in der Kartei',
       text: 'Fotografiere die Schachtel eines Spiels. Claude erkennt es und trägt Spieleranzahl, Dauer, Alter, Mechaniken und Kompetenzen ein. Du hast schon Spiele in der Spielothek des LEEWAY Workspace erfasst? Dann spiele die exportierte Kartei ein.',
-      actionsHTML: `${PHOTO_INPUT('Spiel fotografieren')}<label class="btn btn-ghost file-btn">${icon('upload')}<span>Kartei einspielen …</span><input type="file" accept="application/json,.json" data-g="import" class="visually-hidden"></label><button type="button" class="btn btn-ghost" data-g="sample">${icon('sparkle')}<span>Beispielspiele laden</span></button>`,
+      actionsHTML: `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<label class="btn btn-ghost file-btn">${icon('upload')}<span>Kartei einspielen …</span><input type="file" accept="application/json,.json" data-g="import" class="visually-hidden"></label><button type="button" class="btn btn-ghost" data-g="sample">${icon('sparkle')}<span>Beispielspiele laden</span></button>`,
     });
   }
   const sort = getSort();
@@ -357,7 +364,7 @@ function renderList(root, store) {
     ${pageHeadHTML({
       eyebrow: 'Spielekompass', title: 'Deine Spiele',
       intro: 'Deine Spiele als Kartei: fotografieren, von Claude einordnen lassen und für jede Gruppe das passende Spiel finden.',
-      actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button>` : '',
+      actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button>` : '',
     })}
     ${games.length ? `<button type="button" class="tonight-hero" data-g="tonight">
       <span class="tonight-dice">${icon('dice')}</span>
@@ -457,6 +464,12 @@ function renderList(root, store) {
       root.querySelector('[data-g="sort"]')?.focus();
       return;
     }
+    if (g === 'shelf' && e.target.files?.length) {
+      const files = [...e.target.files];
+      e.target.value = '';
+      try { await addShelfPhotos(store, files); } catch (err) { toast(err.message || 'Das Regalfoto hat nicht geklappt.', 'danger'); }
+      return;
+    }
     if (g === 'photos' && e.target.files?.length) {
       const files = [...e.target.files];
       e.target.value = '';
@@ -540,7 +553,8 @@ function renderList(root, store) {
     if (a === 'paste-answer') {
       try {
         const n = await applyFromClipboard(store);
-        toast(`Antwort für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
+        if (n?.shelf) toast(shelfSummary(n.shelf), n.shelf.check ? 'warning' : 'ok');
+        else toast(`Antwort für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
       } catch (err) {
         toast(err.message || 'Das hat nicht geklappt.', 'danger');
       }
@@ -656,10 +670,11 @@ function renderDetail(root, store, id, navigate) {
         ${useHTML(store, g)}
         ${isBusy(g) ? `<section class="panel recog-hint" aria-live="polite">
           <p><span class="spinner" aria-hidden="true"></span><span>${status(g) === 'running' ? 'Claude erkennt das Spiel gerade und sucht auf BoardGameGeek …' : 'Wartet auf die Erkennung.'}</span></p>
-        </section>` : !isRecognized(g) || conf === 'niedrig' ? `<section class="panel recog-hint">
+        </section>` : !isRecognized(g) || (conf === 'niedrig' && !g.check) ? `<section class="panel recog-hint">
           <p>${icon('info')}<span>${status(g) === 'error' ? `Die Erkennung hat nicht geklappt: ${esc(g.recognition?.error || '')}` : isRecognized(g) ? 'Claude war sich bei diesem Spiel unsicher. Bitte die Angaben prüfen.' : 'Dieses Spiel ist noch nicht erkannt.'}</span></p>
           <div class="btn-row"><button type="button" class="btn btn-primary" data-g="recognize">${icon('sparkle')}<span>${status(g) === 'error' ? 'Erneut versuchen' : 'Mit Claude erkennen'}</span></button></div>
         </section>` : ''}
+        ${checkHintHTML(g)}
         ${bggHintHTML(g)}
         <section class="panel game-labels" aria-label="Meine Labels">
           <p class="finder-label">${icon('tag')} Meine Labels</p>
@@ -733,9 +748,13 @@ function renderDetail(root, store, id, navigate) {
     if (a === 'edit') {
       const res = await openGameForm(store, store.get('games', g.id));
       if (res === 'delete') await del();
-      else if (res) toast('Gespeichert');
+      else if (res) {
+        if (store.get('games', g.id)?.check) await store.update('games', g.id, { check: false });
+        toast('Gespeichert');
+      }
     }
     if (a === 'delete') await del();
+    if (a === 'check-ok') { await store.update('games', g.id, { check: false }); toast('Als geprüft markiert'); }
     if (a === 'exp-open') openExpansionsDialog(store, g.id);
     if (a === 'label') {
       const cur = store.get('games', g.id);
@@ -753,6 +772,19 @@ function renderDetail(root, store, id, navigate) {
       try { if (await recropCover(store, store.get('games', g.id))) toast('Titelbild gespeichert'); } catch (err) { toast(err.message, 'danger'); }
     }
   });
+}
+
+/** Hinweis „Bitte prüfen“ (unsicherer Treffer vom Regalfoto). */
+function checkHintHTML(g) {
+  if (!g.check) return '';
+  const seen = g.shelf?.seen ? ` Auf dem Schachtelrücken stand: „${g.shelf.seen}“.` : '';
+  return `<section class="panel recog-hint check-hint" data-check-hint>
+    <p>${icon('info')}<span>Vom Regalfoto übernommen, aber nicht ganz sicher erkannt.${esc(seen)} Stimmt das Spiel?</span></p>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary" data-g="check-ok">${icon('check')}<span>Passt</span></button>
+      <button type="button" class="btn btn-ghost" data-g="edit">${icon('edit')}<span>Korrigieren</span></button>
+      <button type="button" class="btn btn-ghost" data-g="delete">${icon('trash')}<span>Nicht meins, löschen</span></button>
+    </div></section>`;
 }
 
 /** Hinweis zum BGG-Abgleich in der Detailansicht. */

@@ -1092,6 +1092,10 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
         return route.fulfill({ status: 200, headers: h, body });
       }
       if (busyOnce) { busyOnce = false; return route.fulfill({ status: 202, headers: h, body: '<message>Your request has been accepted</message>' }); }
+      if (url.searchParams.get('id') === '402') {
+        return route.fulfill({ status: 200, headers: h, body: `<?xml version="1.0" encoding="utf-8"?><items><item type="boardgameexpansion" id="402">
+          <name type="primary" value="The Crew: Bonus Missions"/><link type="boardgameexpansion" id="284083" value="The Crew" inbound="true"/></item></items>` });
+      }
       return route.fulfill({ status: 200, headers: h, body: thingXML });
     });
     const addGame = (data) => bp.evaluate((d) => window.__leeway.store.create('games', { mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'open' }, ...d }), data);
@@ -1207,6 +1211,120 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await bp.waitForFunction(() => document.querySelector('[data-bgg-hint]')?.textContent.includes('abgelehnt'), null, { timeout: 15000 });
       bggMode = 'ok';
       bp.errors = bp.errors.filter((e) => !e.includes('401') && !e.includes('202'));
+      assert(bp.errors.length === 0, 'Konsolenfehler: ' + bp.errors.join(' | '));
+    });
+
+    // Regalfoto: Bildserver von BoardGameGeek nachgebildet (eines mit CORS, eines ohne)
+    const png = Buffer.from(await bp.evaluate(() => {
+      const c = Object.assign(document.createElement('canvas'), { width: 300, height: 400 });
+      const x = c.getContext('2d'); x.fillStyle = '#c8a66d'; x.fillRect(0, 0, 300, 400);
+      return c.toDataURL('image/png').split(',')[1];
+    }), 'base64');
+    const imgCalls = [];
+    await bp.route('https://cf.geekdo-images.com/**', async (route) => {
+      const url = route.request().url();
+      imgCalls.push({ url, referer: route.request().headers().referer || '' });
+      // „ohne-cors“: Bildserver erlaubt die Kopie nicht (anderer Ursprung freigegeben)
+      const cors = { 'access-control-allow-origin': url.includes('mit-cors') ? '*' : 'https://anderer.example' };
+      return route.fulfill({ status: 200, headers: { 'content-type': 'image/png', ...cors }, body: png });
+    });
+    const shelfAnswer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'regal', unlesbar: 1, spiele: [
+      { titel: 'Die Crew', bgg_id: 284083, sicherheit: 'hoch', gelesen: 'DIE CREW · KOSMOS',
+        erweiterungen_im_regal: [{ name: 'Die Crew – Bonus-Missionen', bgg_id: 402 }] },
+      { titel: 'Kingdomino', verlag: 'Pegasus', spieler_min: 2, spieler_max: 4, alter_ab: 8, kategorie: 'familie', sicherheit: 'hoch',
+        gelesen: 'KINGDOMINO', bild_url: 'https://cf.geekdo-images.com/mit-cors/pic1.png',
+        erweiterungen_im_regal: [{ name: 'Queendomino' }] },
+      { titel: 'Azul', sicherheit: 'niedrig', gelesen: 'AZ…', bild_url: 'https://cf.geekdo-images.com/ohne-cors/pic2.png' },
+      { titel: 'azul', sicherheit: 'niedrig' },
+      { titel: 'Böses Bild', sicherheit: 'hoch', bild_url: 'https://example.org/x.png' },
+    ] }) + '\n```';
+
+    await test('Regalfoto: Knopf, Dialog mit Auftrag (Rücken lesen, Grundspiel statt Erweiterung)', async () => {
+      await bp.goto(BASE + '#/games');
+      await bp.waitForSelector('.page-actions [data-g="shelf"]');
+      await bp.setInputFiles('.page-actions [data-g="shelf"]', { name: 'regal.png', mimeType: 'image/png', buffer: png });
+      await bp.waitForSelector('dialog[open].sheet-shelf');
+      assert((await bp.locator('dialog[open] .shelf-thumbs img').count()) === 1, 'Vorschau des Regalfotos fehlt');
+      const prompt = await bp.textContent('dialog[open] .recog-prompt pre');
+      assert(prompt.includes('"auftrag": "regal"') && prompt.includes('Grundspiel') && prompt.includes('erweiterungen_im_regal') && prompt.includes('bild_url'), 'Auftrag unvollständig');
+      assert(!prompt.includes('zuschnitt'), 'Regalfoto braucht keinen Zuschnitt');
+    });
+
+    await test('Regalfoto: Antwort übernehmen → neue Grundspiele, keine Duplikate, Erweiterungen abgehakt, „bitte prüfen“', async () => {
+      const before = (await games()).length;
+      await bp.fill('dialog[open] [data-r-answer]', 'irgendwas');
+      await bp.click('dialog[open] [data-r="apply"]');
+      await bp.waitForSelector('.toast-danger');
+      await bp.fill('dialog[open] [data-r-answer]', shelfAnswer);
+      await bp.click('dialog[open] [data-r="apply"]');
+      await bp.waitForSelector('dialog[open].sheet-shelf', { state: 'detached' });
+      await bp.waitForFunction(() => document.querySelector('.toast')?.textContent.includes('neu in der Kartei'));
+      const toastText = await bp.textContent('.toast:last-child');
+      assert(toastText.includes('3 Spiele neu') && toastText.includes('1 schon vorhanden') && toastText.includes('1 bitte prüfen') && toastText.includes('1 Rücken nicht lesbar'), 'Rückmeldung: ' + toastText);
+      const all = await games();
+      assert(all.length === before + 3, 'Anzahl neuer Spiele falsch: ' + (all.length - before));
+      assert(all.filter((g) => g.title.toLowerCase() === 'azul').length === 1, 'Azul doppelt angelegt');
+      assert(all.filter((g) => g.title === 'Die Crew').length === 1, 'Die Crew doppelt angelegt');
+      const crew = await one('Die Crew');
+      assert(crew.expansions.find((x) => x.bggId === 402)?.owned, 'Erweiterung am vorhandenen Grundspiel nicht abgehakt');
+      const kd = await one('Kingdomino');
+      assert(kd.shelf?.seen === 'KINGDOMINO' && kd.check === false && kd.recognition.status === 'done', 'Kingdomino falsch: ' + JSON.stringify(kd));
+      assert(kd.expansions.some((x) => x.name === 'Queendomino' && x.owned), 'Queendomino nicht als vorhanden eingetragen');
+      const az = await one('Azul');
+      assert(az.check === true, 'Unsicherer Treffer nicht als „bitte prüfen“ markiert');
+      const bad = await one('Böses Bild');
+      assert(!bad.coverUrl && !bad.cover, 'Fremde Bildadresse übernommen');
+    });
+
+    await test('Regalfoto: Titelbild von BoardGameGeek (Kopie auf dem Gerät, sonst direkt angezeigt, ohne Referrer)', async () => {
+      await bp.waitForFunction(() => {
+        const gs = window.__leeway.store.state.collections.games;
+        return gs.find((g) => g.title === 'Kingdomino')?.cover && gs.find((g) => g.title === 'Azul')?.coverUrl;
+      }, null, { timeout: 10000 });
+      const kd = await one('Kingdomino');
+      assert(kd.cover === true && !kd.coverUrl, 'Titelbild mit CORS nicht als Kopie gespeichert');
+      const az = await one('Azul');
+      assert(!az.cover && az.coverUrl.includes('ohne-cors'), 'Titelbild ohne CORS nicht als Adresse gemerkt');
+      assert(imgCalls.every((c) => !c.referer), 'Referrer an den Bildserver gesendet');
+      await bp.goto(BASE + '#/games/' + az.id);
+      await bp.waitForSelector('.cover-large.has-image img[referrerpolicy="no-referrer"]');
+    });
+
+    await test('Regalfoto: „Bitte prüfen“ in Karte, Filter und Detail; „Passt“ nimmt es weg', async () => {
+      const az = await one('Azul');
+      await bp.waitForSelector('[data-check-hint]');
+      assert((await bp.textContent('[data-check-hint]')).includes('AZ…'), 'Gelesener Text fehlt im Hinweis');
+      assert((await bp.locator('.recog-hint:not(.check-hint)').filter({ hasText: 'unsicher' }).count()) === 0, 'Doppelter Unsicher-Hinweis');
+      await bp.goto(BASE + '#/games');
+      await bp.waitForSelector('[data-kind="labels"][data-id="pruefen"]');
+      await bp.click('[data-kind="labels"][data-id="pruefen"]');
+      assert((await bp.locator('.game-card').count()) === 1, 'Filter „Bitte prüfen“ falsch');
+      assert((await bp.textContent('.game-card')).includes('bitte prüfen'), 'Karte ohne Hinweis');
+      await bp.click('[data-g="reset"]');
+      await bp.goto(BASE + '#/games/' + az.id);
+      await bp.click('[data-g="check-ok"]');
+      await bp.waitForFunction((id) => window.__leeway.store.get('games', id).check === false, az.id);
+      await bp.waitForSelector('[data-check-hint]', { state: 'detached' });
+    });
+
+    await test('Regalfoto: Antwort übernehmen ohne Dialog (aus der Zwischenablage) und BGG ersetzt Erweiterung durch Grundspiel', async () => {
+      const n0 = (await games()).length;
+      const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'regal', spiele: [
+        { titel: 'Kingdomino', bgg_id: 204583, sicherheit: 'hoch' },
+        { titel: 'Die Crew – Bonus-Missionen', sicherheit: 'mittel', bgg_id: 402 },
+      ] }) + '\n```';
+      const r = await bp.evaluate(async (a) => {
+        const ui = await import('./js/components/game-ui.js');
+        const res = await ui.applyShelf(window.__leeway.store, a);
+        return { added: res.added.map((g) => g.title), known: res.known.map((g) => g.title) };
+      }, answer);
+      assert(r.known.join() === 'Kingdomino' && r.added.join() === 'Die Crew – Bonus-Missionen', 'Zuordnung: ' + JSON.stringify(r));
+      // BGG meldet: 402 ist eine Erweiterung von 284083 (Die Crew, schon in der Kartei) → Eintrag verschwindet, Häkchen dort
+      await bp.waitForFunction((n) => window.__leeway.store.state.collections.games.length === n, n0, { timeout: 20000 });
+      const crew = await one('Die Crew');
+      assert(crew.expansions.find((x) => x.bggId === 402)?.owned, 'Erweiterung nicht am Grundspiel abgehakt');
+      // Erwartet: Der nachgebildete Bildserver ohne Freigabe blockiert die Kopie (danach wird das Bild direkt gezeigt).
+      bp.errors = bp.errors.filter((e) => !e.includes('Failed to load resource') && !e.includes('ohne-cors'));
       assert(bp.errors.length === 0, 'Konsolenfehler: ' + bp.errors.join(' | '));
     });
     await bc.close();

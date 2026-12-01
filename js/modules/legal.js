@@ -119,6 +119,10 @@ export const datenschutz = {
           der Spieltitel bzw. die Nummer des Spiels bei BoardGameGeek, der Schlüssel und technisch bedingt deine IP-Adresse, aber keine Fotos. Es gelten die
           Bedingungen und Datenschutzhinweise von BoardGameGeek; es handelt sich um eine Übermittlung in ein Drittland. Der Schlüssel bleibt im Speicher deines
           Geräts und ist nicht Teil von Sicherungsdateien.</p>
+          <p><strong>Titelbilder von BoardGameGeek:</strong> Hat ein Spiel kein eigenes Foto (z. B. wenn es über ein Regalfoto erfasst wurde), lädt die Anwendung
+          das Titelbild des Spiels vom Bildserver von BoardGameGeek (cf.geekdo-images.com) direkt auf dein Gerät. Dabei wird technisch bedingt deine IP-Adresse
+          übertragen, aber keine Angaben aus deiner Kartei und keine Herkunftsadresse (Referrer). Es gelten die Datenschutzhinweise von BoardGameGeek
+          (Übermittlung in ein Drittland). Das geschieht nur, wenn die Bildadresse aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek stammt.</p>
 
           <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link enthält eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
           Einordnung, ob ein Spiel gerade verliehen ist und bis wann, sowie die Überschrift und den Kontakt, die du dafür einträgst. Fotos, Notizen, Labels und Namen

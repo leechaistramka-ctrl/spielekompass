@@ -10,7 +10,7 @@
  * Der API-Schlüssel liegt nur auf diesem Gerät (localStorage) und ist nicht Teil von Sicherungen.
  * Die Anfragen gehen direkt vom Browser an api.anthropic.com.
  */
-import { autoPrompt, parseRecognition } from './game-data.js';
+import { autoPrompt, parseRecognition, shelfPrompt } from './game-data.js';
 
 const API_URL = 'https://api.anthropic.com/v1/messages';
 export const MODEL = 'claude-opus-5-5';
@@ -65,19 +65,17 @@ async function callClaude(body) {
  * Erkennt ein Spiel. imageBase64 = JPEG ohne „data:“-Vorspann oder null (dann nur über den Titel).
  * Liefert den Patch für das Spiel (inkl. cropBox) wie parseRecognition.
  */
-export async function recognizeGame(game, imageBase64) {
-  const content = [];
-  if (imageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageBase64 } });
-  content.push({ type: 'text', text: autoPrompt(game, !!imageBase64) });
+/** Schickt den Auftrag mit Websuche an Claude und liefert den Text der Antwort (setzt lange Recherchen fort). */
+async function askWithSearch(content, { maxTokens = 16000, searches = 6, fetches = 4 } = {}) {
   const user = { role: 'user', content };
   const base = {
     model: MODEL,
-    max_tokens: 16000,
+    max_tokens: maxTokens,
     output_config: { effort: 'medium' },
     fallbacks: 'default',
     tools: [
-      { type: 'web_search_20260209', name: 'web_search', max_uses: 6 },
-      { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 4 },
+      { type: 'web_search_20260209', name: 'web_search', max_uses: searches },
+      { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: fetches },
     ],
   };
   let assistant = [];
@@ -88,10 +86,28 @@ export async function recognizeGame(game, imageBase64) {
     if (res.stop_reason === 'refusal') throw new RecognitionError('Claude hat die Anfrage abgelehnt.');
     if (res.stop_reason !== 'pause_turn') break;
   }
-  const answer = assistant.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  return assistant.filter((b) => b.type === 'text').map((b) => b.text).join('');
+}
+
+/**
+ * Erkennt ein Spiel. imageBase64 = JPEG ohne „data:“-Vorspann oder null (dann nur über den Titel).
+ * Liefert den Patch für das Spiel (inkl. cropBox) wie parseRecognition.
+ */
+export async function recognizeGame(game, imageBase64) {
+  const content = [];
+  if (imageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageBase64 } });
+  content.push({ type: 'text', text: autoPrompt(game, !!imageBase64) });
+  const answer = await askWithSearch(content);
   try {
     return parseRecognition(answer, [game.id])[0].patch;
   } catch (err) {
     throw new RecognitionError(`Claude hat keine verwertbaren Angaben geliefert. ${err.message}`);
   }
+}
+
+/** Liest ein oder mehrere Regalfotos (Schachtelrücken). Liefert Claudes Antwort als Text (für applyShelf). */
+export async function recognizeShelf(imagesBase64) {
+  const content = imagesBase64.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
+  content.push({ type: 'text', text: shelfPrompt(imagesBase64.length, { search: true }) });
+  return askWithSearch(content, { maxTokens: 32000, searches: 15, fetches: 8 });
 }

@@ -14,6 +14,16 @@ Ohne Kosten je Spiel. Nur das Teilen an die Claude-App bleibt ein Handgriff (lä
 4. Die App schneidet das Titelbild nach Claudes Angabe auf die Schachtel zu und holt danach automatisch von BoardGameGeek: Spieleranzahl, beste Spielerzahl (Umfrage), Dauer, Alter, Komplexität, Verlag, Jahr und Mechaniken. Hat Claude die BGG-Nummer genannt, wird direkt nachgeschlagen, sonst nach dem Titel gesucht.
 5. Fehlen Spielart oder Kompetenzen, leitet die App sie per Regeln ab (`js/components/game-bgg.js`): Kinderspiel nach BGG-Kategorie oder Alter, sonst nach Komplexität (unter 1,9 Familienspiel, unter 2,8 Kennerspiel, sonst Expertenspiel); Kompetenzen aus den Mechaniken (z. B. Kooperativ → Zusammenarbeit, Kommunikation, Frustrationstoleranz). Vorhandene Einordnungen bleiben erhalten.
 
+### Regalfoto (Schachtelrücken)
+
+1. „Regal fotografieren“ in der Kartei, bis zu 4 Fotos (`SHELF_MAX`). Es wird nichts zugeschnitten; die Fotos gehen nur an Claude.
+2. Auftrag `shelfPrompt` (`"auftrag": "regal"`): Claude liest jeden Rücken, ersetzt Erweiterungen durch ihr Grundspiel, nennt je Grundspiel einen Eintrag im üblichen Format ohne `kennung` und `zuschnitt`, dazu `gelesen` (Text auf dem Rücken), `erweiterungen_im_regal` und `bild_url` (nur `https://…geekdo-images.com`). `unlesbar` zählt Rücken ohne Treffer.
+3. `applyShelf` (game-ui.js): Gibt es das Spiel schon (gleiche BGG-Nummer oder gleicher Titel, auch BGG-Name; `findSameGame`), wird nichts angelegt, nur die Erweiterungen aus dem Regal dort abgehakt. Sonst neues Spiel mit `shelf: { at, seen }` und `check: true`, wenn `sicherheit` nicht „hoch“ ist. Danach Titelbild und BGG-Abgleich.
+4. Mit BGG-Schlüssel: Ist der Treffer bei BGG eine Erweiterung (`type="boardgameexpansion"`, Grundspiel über `inbound="true"`), ersetzt die App ihn durch das Grundspiel bzw. hakt ihn am vorhandenen Grundspiel ab (nur bei Spielen vom Regalfoto).
+5. Titelbild (`setCoverFromUrl`): als Kopie in IndexedDB, wenn der Bildserver es erlaubt (CORS); sonst nur `coverUrl` merken und das Bild direkt anzeigen (`referrerpolicy="no-referrer"`). Der BGG-Abgleich setzt bei Spielen ohne eigenes Foto ebenfalls das BGG-Titelbild.
+6. „Antwort übernehmen“ in der Kartei erkennt Regal-Antworten auch, wenn der Dialog schon geschlossen ist.
+7. „Bitte prüfen“ (`check`): Hinweis an der Karte, Filter unter „Meine Labels“, in der Ansicht „Passt“ (setzt `check: false`), „Korrigieren“ (Speichern setzt `check: false`) und „Nicht meins, löschen“.
+
 Auch ohne Foto: „Ohne Foto“ → nur den Titel eintragen → BoardGameGeek ergänzt den Rest.
 Fakten von BoardGameGeek überschreiben die Angaben aus der Antwort; nur das Alter der (deutschen) Schachtel hat Vorrang. Texte von BoardGameGeek übernimmt die App nicht. Zwischen zwei Abfragen liegen mindestens 1,5 Sekunden. Nicht gefunden? Oft hilft der englische Originaltitel, dann im Spiel „Erneut abgleichen“.
 
