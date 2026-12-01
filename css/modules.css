@@ -613,6 +613,8 @@ body[data-module="ideas"] .fab { display: none; }
 .recog-steps .btn-row { margin-top: 10px; }
 .recog-steps .file-btn { margin-top: 0; }
 .recog-thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.shelf-thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.shelf-thumbs img { height: 96px; width: auto; max-width: 70vw; border-radius: 10px; object-fit: cover; flex: none; }
 .recog-prompt { margin-top: 18px; }
 .recog-prompt summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--text-muted); font-weight: 600; }
 .recog-prompt pre { white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; background: var(--surface-2); padding: 12px; border-radius: var(--radius-s); max-height: 260px; overflow: auto; }

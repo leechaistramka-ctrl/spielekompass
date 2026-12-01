@@ -10,9 +10,9 @@ import { esc, plural, todayISO } from '../core/utils.js';
 import { openDialog, fieldHTML, toast } from '../core/ui.js';
 import { putImage, getImage, imageURL, deleteImage, blobToDataURL, dataURLToBlob } from '../core/image-store.js';
 import {
-  CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, NEW_TITLE, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
+  CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
 } from './game-data.js';
-import { hasApiKey, recognizeGame } from './game-ai.js';
+import { hasApiKey, recognizeGame, recognizeShelf } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
 
 const COVER_SIZE = 800; // längste Kante des gespeicherten Titelbilds in Pixeln
@@ -21,15 +21,25 @@ const MAX_BATCH = 10;   // so viele Fotos gehen höchstens auf einmal an Claude
 // ================================================================= Titelbild anzeigen
 const initials = (t) => String(t || '?').replace(/^(die|der|das|the)\s+/i, '').slice(0, 2).toUpperCase();
 
-/** Platzhalter bzw. Rahmen für das Titelbild; das Bild selbst lädt hydrateCovers nach. */
+/**
+ * Platzhalter bzw. Rahmen für das Titelbild; das Bild selbst lädt hydrateCovers nach.
+ * Ohne eigenes Bild, aber mit Adresse von BoardGameGeek (coverUrl): Bild direkt von dort anzeigen.
+ */
 export function coverHTML(g, cls = '') {
-  return `<div class="cover ${cls}" ${g.cover ? `data-cover="${esc(g.id)}"` : ''}>
+  const remote = !g.cover && g.coverUrl ? g.coverUrl : '';
+  return `<div class="cover ${cls}" ${g.cover ? `data-cover="${esc(g.id)}"` : ''} ${remote ? `data-cover-url="${esc(remote)}"` : ''}>
     <span class="cover-initials" aria-hidden="true">${esc(initials(g.title))}</span>
-    ${g.cover ? `<img alt="" decoding="async">` : ''}
+    ${g.cover || remote ? `<img alt="" decoding="async" ${remote ? 'referrerpolicy="no-referrer"' : ''}>` : ''}
   </div>`;
 }
 
 export async function hydrateCovers(root) {
+  for (const el of root.querySelectorAll('[data-cover-url]')) {
+    const img = el.querySelector('img');
+    if (!img) continue;
+    img.addEventListener('load', () => el.classList.add('has-image'), { once: true });
+    img.src = el.dataset.coverUrl;
+  }
   for (const el of root.querySelectorAll('[data-cover]')) {
     try {
       const url = await imageURL(el.dataset.cover);
@@ -282,6 +292,44 @@ export async function cropFromBox(blob, box) {
   }
 }
 
+/** Lädt ein Titelbild aus dem Netz (BoardGameGeek) und verkleinert es. Klappt nur, wenn der Server es erlaubt (CORS). */
+async function coverFromUrl(url) {
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.crossOrigin = 'anonymous';
+    el.referrerPolicy = 'no-referrer';
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Titelbild nicht ladbar.'));
+    el.src = url;
+  });
+  const k = Math.min(1, COVER_SIZE / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return canvasBlob(c);
+}
+
+/**
+ * Titelbild des Grundspiels von BoardGameGeek übernehmen (für Spiele ohne eigenes Foto, z. B. vom Regalfoto).
+ * Am liebsten als eigene Kopie auf dem Gerät (offline, in der Kartei-Datei). Lässt der Bildserver das nicht zu,
+ * merkt sich die App nur die Adresse und zeigt das Bild direkt von dort.
+ */
+export async function setCoverFromUrl(store, id, url) {
+  const game = store.get('games', id);
+  if (!game || game.cover || !url) return false;
+  try {
+    const blob = await coverFromUrl(url);
+    if (!store.get('games', id)) return false;
+    await putImage(id, blob);
+    await store.update('games', id, { cover: true, coverAt: new Date().toISOString(), coverUrl: '', coverSource: 'bgg' });
+  } catch {
+    if (!store.get('games', id)) return false;
+    await store.update('games', id, { coverUrl: url, coverSource: 'bgg' });
+  }
+  return true;
+}
+
 // Warteschlange: Spiele werden nacheinander erkannt, damit nichts doppelt läuft.
 const queue = [];
 let active = null;
@@ -437,8 +485,27 @@ async function enrichOne(store, id) {
     }
     data = await fetchBggThing(hits[0].id);
   }
+  // Vom Regalfoto: Ist der Treffer eine Erweiterung, kommt stattdessen das Grundspiel in die Kartei.
+  if (data.baseGameId && game.shelf) {
+    const seen = { name: data.name, bggId: data.bggId };
+    data = await fetchBggThing(data.baseGameId);
+    const other = findSameGame(store.list('games').filter((g) => g.id !== id), { bggId: data.bggId, title: data.name });
+    if (other) {
+      // Grundspiel ist schon in der Kartei: Erweiterung dort abhaken, diesen Eintrag entfernen.
+      await store.update('games', other.id, { expansions: markOwned(other.expansions, [seen]) });
+      await removeGame(store, store.get('games', id));
+      toast(`„${seen.name}“ ist eine Erweiterung von „${other.title}“ und dort abgehakt`);
+      return;
+    }
+    const g2 = store.get('games', id);
+    await store.update('games', id, { title: data.name, bggId: data.bggId, expansions: markOwned(g2.expansions, [seen]), check: true });
+  }
   const cur = store.get('games', id);
-  if (cur) await store.update('games', id, bggPatch(cur, data));
+  if (!cur) return;
+  await store.update('games', id, bggPatch(cur, data));
+  // Kein eigenes Foto: Titelbild des Spiels von BoardGameGeek nehmen.
+  const after = store.get('games', id);
+  if (after && !after.cover && data.image && (!after.coverUrl || after.coverSource === 'bgg')) await setCoverFromUrl(store, id, data.image);
 }
 
 /** Zuschnitt von Hand anpassen – aus dem gespeicherten Foto, sonst aus dem Titelbild. */
@@ -614,6 +681,8 @@ export async function applyFromClipboard(store) {
   if (!looksLikeAnswer(raw)) {
     throw new Error('In der Zwischenablage steht keine Antwort für den Spielekompass. In Claude bei der Antwort auf „Kopieren“ tippen und es erneut versuchen.');
   }
+  // Antwort auf ein Regalfoto (z. B. nach dem Wechsel zur Claude-App und zurück, Dialog schon zu)
+  if (isShelfAnswer(raw)) return { shelf: await applyShelf(store, raw) };
   const ids = store.list('games').map((g) => g.id);
   const n = await applyRecognition(store, raw, ids, { strict: true });
   return n;
@@ -717,6 +786,157 @@ export async function openRecognizeDialog(store, games) {
       }
     });
     dlg.addEventListener('close', () => resolve(applied));
+  });
+}
+
+// ================================================================= Regalfoto
+/** Erweiterungen aus dem Regal in die Liste eintragen und als vorhanden abhaken. */
+function markOwned(list = [], seen = [], source = 'bgg') {
+  const merged = mergeExpansions(list, seen, source);
+  const keyOf = (x) => String(x.name || '').toLocaleLowerCase('de-DE').trim();
+  for (const s of seen) {
+    const hit = merged.find((x) => (s.bggId && x.bggId === s.bggId) || keyOf(x) === keyOf(s));
+    if (hit) hit.owned = true;
+  }
+  return merged;
+}
+
+/**
+ * Antwort auf ein Regalfoto übernehmen: je Grundspiel ein neuer Eintrag, außer es ist schon in der Kartei.
+ * Erweiterungen aus dem Regal werden am Grundspiel abgehakt. Unsichere Treffer bekommen „Bitte prüfen“.
+ * Liefert { added: [Spiele], known: [Spiele], check, unreadable, truncated }.
+ */
+export async function applyShelf(store, raw) {
+  const { items, unreadable, truncated } = parseShelf(raw);
+  const added = [];
+  const known = [];
+  const at = new Date().toISOString();
+  for (const { patch, seen, expansionsSeen, imageUrl } of items) {
+    const same = findSameGame(store.list('games'), patch);
+    if (same) {
+      if (expansionsSeen.length) await store.update('games', same.id, { expansions: markOwned(same.expansions, expansionsSeen, 'claude') });
+      if (!known.some((k) => k.id === same.id)) known.push(store.get('games', same.id));
+      continue;
+    }
+    resolveExpansions(null, patch);
+    if (expansionsSeen.length) patch.expansions = markOwned(patch.expansions, expansionsSeen, 'claude');
+    const game = await store.create('games', {
+      mechanics: [], competences: [], tags: [], cover: false, ...patch,
+      shelf: { at, seen }, check: patch.recognition?.confidence !== 'hoch',
+    });
+    added.push(game);
+  }
+  for (const [n, game] of added.entries()) {
+    const url = items.find((x) => x.patch.title === game.title)?.imageUrl;
+    if (url) await setCoverFromUrl(store, game.id, url);
+    added[n] = store.get('games', game.id) || game;
+  }
+  if (added.length) await enqueueBgg(store, added, { force: true });
+  return { added, known, check: added.filter((g) => g.check).length, unreadable, truncated };
+}
+
+/** Kurze Rückmeldung nach dem Übernehmen eines Regalfotos. */
+export function shelfSummary(r) {
+  const parts = [r.added.length ? `${plural(r.added.length, 'Spiel', 'Spiele')} neu in der Kartei` : 'Kein neues Spiel'];
+  if (r.known.length) parts.push(`${r.known.length} schon vorhanden`);
+  if (r.check) parts.push(`${r.check} bitte prüfen`);
+  if (r.unreadable) parts.push(`${plural(r.unreadable, 'Rücken', 'Rücken')} nicht lesbar`);
+  if (r.truncated) parts.push('Antwort war abgeschnitten, bitte den Rest erneut anfragen');
+  return parts.join(' · ');
+}
+
+/** Regalfotos aufnehmen: mit API-Schlüssel automatisch, sonst über das Teilen-Menü an die Claude-App. */
+export async function addShelfPhotos(store, fileList) {
+  const list = [...fileList].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|heic|webp)$/i.test(f.name)).slice(0, SHELF_MAX);
+  if (!list.length) return null;
+  // Regalfotos sind breit und voller Schrift: etwas größer verkleinern als Einzelfotos.
+  const photos = [];
+  for (const f of list) photos.push(await shrink(f, ORIGINAL_SIZE));
+  if (hasApiKey()) {
+    toast('Claude liest das Regal … das dauert ein paar Minuten, App bitte geöffnet lassen.');
+    const b64 = [];
+    for (const p of photos) b64.push((await blobToDataURL(p)).split(',')[1]);
+    const answer = await recognizeShelf(b64);
+    const r = await applyShelf(store, answer);
+    toast(shelfSummary(r), r.check ? 'warning' : 'ok');
+    return r;
+  }
+  return openShelfDialog(store, photos);
+}
+
+/** Dialog „Regalfoto erkennen“: Fotos und Auftrag an die Claude-App teilen, Antwort übernehmen. */
+function openShelfDialog(store, photos) {
+  const files = photos.map((b, n) => new File([b], `regal-${n + 1}.jpg`, { type: 'image/jpeg' }));
+  const prompt = shelfPrompt(files.length);
+  const share = canShareFiles(files);
+  const canPaste = canReadClipboard();
+  const urls = photos.map((b) => URL.createObjectURL(b));
+  const dlg = openDialog({
+    title: 'Regalfoto erkennen',
+    subtitle: plural(files.length, 'Foto', 'Fotos'),
+    className: 'sheet-recognize sheet-shelf',
+    bodyHTML: `
+      <p class="hint">Claude liest die Schachtelrücken und nimmt je Spiel das Grundspiel auf. Erweiterungen werden am Grundspiel abgehakt, Spiele aus der Kartei nicht doppelt angelegt. Das Titelbild kommt von BoardGameGeek.</p>
+      <ol class="recog-steps">
+        <li>
+          <h3>Foto und Auftrag an Claude geben</h3>
+          <div class="shelf-thumbs">${urls.map((u) => `<img src="${esc(u)}" alt="Regalfoto">`).join('')}</div>
+          <div class="btn-row">
+            ${share ? `<button type="button" class="btn btn-primary" data-r="share">${icon('share')}<span>An Claude teilen</span></button>` : ''}
+            <button type="button" class="btn ${share ? 'btn-ghost' : 'btn-primary'}" data-r="copy">${icon('copy')}<span>Auftrag kopieren</span></button>
+            ${!share ? `<button type="button" class="btn btn-ghost" data-r="photos">${icon('download')}<span>Fotos speichern</span></button>` : ''}
+          </div>
+          <p class="hint small">Tipp: Regal gerade von vorn fotografieren, gut ausgeleuchtet, lieber zwei Fotos als eines mit winziger Schrift.</p>
+        </li>
+        <li>
+          <h3>Antwort von Claude hier einfügen</h3>
+          <div class="field"><label for="shelf-answer" class="visually-hidden">Antwort von Claude</label>
+            <textarea id="shelf-answer" rows="5" data-r-answer placeholder="Die komplette Antwort mit dem JSON-Block einfügen"></textarea></div>
+          <div class="btn-row">
+            ${canPaste ? `<button type="button" class="btn btn-primary" data-r="paste">${icon('upload')}<span>Aus Zwischenablage übernehmen</span></button>` : ''}
+            <button type="button" class="btn ${canPaste ? 'btn-ghost' : 'btn-primary'}" data-r="apply">${icon('check')}<span>Spiele übernehmen</span></button>
+          </div>
+        </li>
+      </ol>
+      <details class="recog-prompt"><summary>Auftrag ansehen</summary><pre>${esc(prompt)}</pre></details>`,
+  });
+  const answer = dlg.querySelector('[data-r-answer]');
+  return new Promise((resolve) => {
+    let result = null;
+    const apply = async () => {
+      if (!isShelfAnswer(answer.value)) throw new Error('Das ist keine Antwort auf ein Regalfoto. In Claude bei der Antwort auf „Kopieren“ tippen.');
+      result = await applyShelf(store, answer.value);
+      dlg.close();
+      toast(shelfSummary(result), result.check || result.truncated ? 'warning' : 'ok');
+    };
+    dlg.addEventListener('click', async (e) => {
+      const el = e.target.closest('[data-r]');
+      if (!el) return;
+      try {
+        if (el.dataset.r === 'share') {
+          try {
+            await navigator.share({ files, text: prompt, title: 'Regal erkennen' });
+            toast('Geteilt – Claude antwortet mit einem JSON-Block. Diesen danach hier übernehmen.');
+          } catch (err) {
+            if (err.name !== 'AbortError') toast('Teilen nicht möglich – bitte „Auftrag kopieren“ verwenden.', 'danger');
+          }
+        }
+        if (el.dataset.r === 'copy') {
+          if (await copyText(prompt)) toast('Auftrag kopiert – in Claude einfügen');
+          else toast('Kopieren hat nicht geklappt – bitte „Auftrag ansehen“ öffnen und markieren.', 'danger');
+        }
+        if (el.dataset.r === 'photos') files.forEach((f) => downloadBlob(f, f.name));
+        if (el.dataset.r === 'paste') { answer.value = await readClipboard(); await apply(); }
+        if (el.dataset.r === 'apply') {
+          if (!answer.value.trim()) throw new Error('Bitte zuerst die Antwort von Claude einfügen.');
+          await apply();
+        }
+      } catch (err) {
+        answer.focus();
+        toast(err.message || 'Das hat nicht geklappt.', 'danger');
+      }
+    });
+    dlg.addEventListener('close', () => { urls.forEach((u) => URL.revokeObjectURL(u)); resolve(result); });
   });
 }
 

@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## 1.7.0 – 01.12.2026
+**Regalfoto: viele Spiele auf einmal über die Schachtelrücken erfassen.**
+
+- Neuer Knopf **„Regal fotografieren“** in der Kartei (bis zu 4 Fotos auf einmal). Claude liest die Titel auf den Schachtelrücken, bestimmt das Spiel und ordnet es ein wie beim normalen Scan
+- **Erweiterungen**: Steht eine Erweiterung im Regal, kommt das Grundspiel in die Kartei und die Erweiterung wird dort als vorhanden abgehakt. Meldet BoardGameGeek später, dass ein Treffer doch eine Erweiterung ist, wird er ebenfalls durch das Grundspiel ersetzt
+- **Keine Duplikate**: Spiele, die schon in der Kartei stehen (gleiche BGG-Nummer oder gleicher Titel), werden nicht neu angelegt
+- **Titelbild von BoardGameGeek**: Spiele ohne eigenes Foto bekommen das Titelbild des Grundspiels, aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek. Am liebsten als Kopie auf dem Gerät; lässt der Bildserver das nicht zu, zeigt die App das Bild direkt von dort. Gilt auch für „Ohne Foto“ angelegte Spiele beim Abgleich
+- **„Bitte prüfen“**: Unsichere Treffer stehen mit Hinweis in der Kartei, mit eigenem Filter. In der Ansicht des Spiels steht, was auf dem Rücken zu lesen war, dazu „Passt“, „Korrigieren“ und „Nicht meins, löschen“
+- Ablauf wie gewohnt ohne Zusatzkosten über die Claude-App (teilen, Antwort kopieren, „Antwort übernehmen“); mit Claude-API-Schlüssel vollautomatisch mit Websuche
+- Datenschutzerklärung ergänzt (Titelbilder vom Bildserver von BoardGameGeek)
+
 ## 1.6.0 – 28.11.2026
 **Realistische Spielzeiten im Spieleabend-Planer.** Bisher plante der Abend mit der Angabe auf der Schachtel, die bei komplexen Spielen viel zu knapp ist (Pandemie: 45 statt eher 90–120 Minuten).
 

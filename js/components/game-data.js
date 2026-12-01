@@ -222,7 +222,7 @@ export function filterGames(games, f) {
     if (f.age != null && g.ageMin && g.ageMin > f.age) continue;
     if (f.time != null && g.durationMin && g.durationMin > f.time) continue;
     if (f.categories.length && !f.categories.includes(g.category)) continue;
-    if ((f.labels || []).length && !f.labels.some((l) => (l === 'verliehen' ? !!g.loan : (g.labels || []).includes(l)))) continue;
+    if ((f.labels || []).length && !f.labels.some((l) => (l === 'verliehen' ? !!g.loan : l === 'pruefen' ? !!g.check : (g.labels || []).includes(l)))) continue;
     const mech = g.mechanics || [];
     if (f.mechanics.some((m) => !mech.includes(m))) continue;
     const hits = f.competences.filter((c) => (g.competences || []).includes(c)).length;
@@ -525,6 +525,61 @@ function readExpansions(list) {
     .filter((e) => e && e.name && !/fan[- ]?(expansion|erweiterung)/i.test(e.name));
 }
 
+/** Macht aus einem Eintrag der Antwort (ein Spiel) die Änderungen für die Kartei. */
+function itemPatch(it) {
+  const mech = mapVocab(it.mechaniken, MECHANICS);
+  const comp = mapVocab(it.kompetenzen, COMPETENCES);
+  const tags = [...new Set([...mech.extra, ...comp.extra, ...(Array.isArray(it.schlagworte) ? it.schlagworte : [])]
+    .filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim().slice(0, 40)))].slice(0, 10);
+  let cat = norm(it.kategorie || '').trim();
+  cat = SYN_CATEGORY[cat] || cat;
+  const patch = {
+    title: text(it.titel, 120),
+    publisher: text(it.verlag, 80),
+    year: toInt(it.jahr, 1800, 2100),
+    playersMin: toInt(it.spieler_min, 1, 99),
+    playersMax: toInt(it.spieler_max, 1, 99),
+    playersBest: text(it.spieler_ideal != null ? String(it.spieler_ideal) : undefined, 20),
+    durationMin: toInt(it.dauer_min, 1, 1440),
+    durationMax: toInt(it.dauer_max, 1, 1440),
+    ageMin: toInt(it.alter_ab, 1, 99),
+    category: CAT.has(cat) ? cat : undefined,
+    mechanics: mech.known.length ? mech.known : undefined,
+    competences: comp.known.length ? comp.known : undefined,
+    tags: tags.length ? tags : undefined,
+    description: text(it.beschreibung),
+    pedagogy: text(it.paedagogik),
+    ...readDuration(it),
+  };
+  const weight = Number.parseFloat(it.komplexitaet);
+  if (Number.isFinite(weight) && weight >= 1 && weight <= 5) patch.weight = Math.round(weight * 100) / 100;
+  const bggId = toInt(it.bgg_id, 1, 99999999);
+  if (bggId) { patch.bggId = bggId; patch.bggUrl = `https://boardgamegeek.com/boardgame/${bggId}`; }
+  const urls = (Array.isArray(it.quellen) ? it.quellen : []).filter((u) => typeof u === 'string' && /^https:\/\/[^\s"<>]+$/.test(u)).slice(0, 8);
+  if (urls.length) patch.sources = urls;
+  if (Array.isArray(it.erweiterungen)) {
+    const found = readExpansions(it.erweiterungen);
+    if (found.length) patch.expansionsFound = found;
+    patch.expansionsAt = new Date().toISOString();
+  }
+  const video = cleanVideoUrl(it.erklaervideo);
+  if (video) { patch.videoUrl = video; patch.videoChannel = text(it.erklaervideo_kanal, 60) || ''; }
+  const z = it.zuschnitt;
+  if (z && typeof z === 'object') {
+    const box = [z.x, z.y, z.breite, z.hoehe].map(Number);
+    if (box.every(Number.isFinite) && box[2] > 0.05 && box[3] > 0.05) {
+      const c = (v) => Math.min(1, Math.max(0, v));
+      patch.cropBox = { x: c(box[0]), y: c(box[1]), w: c(box[2]), h: c(box[3]) };
+    }
+  }
+  for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
+  if (patch.playersMin && patch.playersMax && patch.playersMin > patch.playersMax) [patch.playersMin, patch.playersMax] = [patch.playersMax, patch.playersMin];
+  if (patch.durationMin && patch.durationMax && patch.durationMin > patch.durationMax) [patch.durationMin, patch.durationMax] = [patch.durationMax, patch.durationMin];
+  const conf = ['hoch', 'mittel', 'niedrig'].includes(it.sicherheit) ? it.sicherheit : '';
+  patch.recognition = { status: 'done', at: new Date().toISOString(), confidence: conf };
+  return patch;
+}
+
 /**
  * Liest Claudes Antwort und macht daraus Änderungen für die Spiele.
  * ids = Kennungen der Spiele in der Reihenfolge des Auftrags (Rückfall, falls Claude keine Kennung nennt).
@@ -562,61 +617,93 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
       result.push({ id, patch, onlyExpansions: true });
       return;
     }
-    const mech = mapVocab(it.mechaniken, MECHANICS);
-    const comp = mapVocab(it.kompetenzen, COMPETENCES);
-    const tags = [...new Set([...mech.extra, ...comp.extra, ...(Array.isArray(it.schlagworte) ? it.schlagworte : [])]
-      .filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim().slice(0, 40)))].slice(0, 10);
-    let cat = norm(it.kategorie || '').trim();
-    cat = SYN_CATEGORY[cat] || cat;
-    const patch = {
-      title: text(it.titel, 120),
-      publisher: text(it.verlag, 80),
-      year: toInt(it.jahr, 1800, 2100),
-      playersMin: toInt(it.spieler_min, 1, 99),
-      playersMax: toInt(it.spieler_max, 1, 99),
-      playersBest: text(it.spieler_ideal != null ? String(it.spieler_ideal) : undefined, 20),
-      durationMin: toInt(it.dauer_min, 1, 1440),
-      durationMax: toInt(it.dauer_max, 1, 1440),
-      ageMin: toInt(it.alter_ab, 1, 99),
-      category: CAT.has(cat) ? cat : undefined,
-      mechanics: mech.known.length ? mech.known : undefined,
-      competences: comp.known.length ? comp.known : undefined,
-      tags: tags.length ? tags : undefined,
-      description: text(it.beschreibung),
-      pedagogy: text(it.paedagogik),
-      ...readDuration(it),
-    };
-    const weight = Number.parseFloat(it.komplexitaet);
-    if (Number.isFinite(weight) && weight >= 1 && weight <= 5) patch.weight = Math.round(weight * 100) / 100;
-    const bggId = toInt(it.bgg_id, 1, 99999999);
-    if (bggId) { patch.bggId = bggId; patch.bggUrl = `https://boardgamegeek.com/boardgame/${bggId}`; }
-    const urls = (Array.isArray(it.quellen) ? it.quellen : []).filter((u) => typeof u === 'string' && /^https:\/\/[^\s"<>]+$/.test(u)).slice(0, 8);
-    if (urls.length) patch.sources = urls;
-    if (Array.isArray(it.erweiterungen)) {
-      const found = readExpansions(it.erweiterungen);
-      if (found.length) patch.expansionsFound = found;
-      patch.expansionsAt = new Date().toISOString();
-    }
-    const video = cleanVideoUrl(it.erklaervideo);
-    if (video) { patch.videoUrl = video; patch.videoChannel = text(it.erklaervideo_kanal, 60) || ''; }
-    const z = it.zuschnitt;
-    if (z && typeof z === 'object') {
-      const box = [z.x, z.y, z.breite, z.hoehe].map(Number);
-      if (box.every(Number.isFinite) && box[2] > 0.05 && box[3] > 0.05) {
-        const c = (v) => Math.min(1, Math.max(0, v));
-        patch.cropBox = { x: c(box[0]), y: c(box[1]), w: c(box[2]), h: c(box[3]) };
-      }
-    }
-    for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
-    if (patch.playersMin && patch.playersMax && patch.playersMin > patch.playersMax) [patch.playersMin, patch.playersMax] = [patch.playersMax, patch.playersMin];
-    if (patch.durationMin && patch.durationMax && patch.durationMin > patch.durationMax) [patch.durationMin, patch.durationMax] = [patch.durationMax, patch.durationMin];
-    const conf = ['hoch', 'mittel', 'niedrig'].includes(it.sicherheit) ? it.sicherheit : '';
-    patch.recognition = { status: 'done', at: new Date().toISOString(), confidence: conf };
-    result.push({ id, patch });
+    result.push({ id, patch: itemPatch(it) });
   });
   if (!result.length) throw new Error('Die Antwort passt zu keinem der Spiele. Bitte den Auftrag aus diesem Spielekompass verwenden.');
   if (data?.abgeschnitten) result.truncated = true;
   return result;
+}
+
+// ---------------------------------------------------------------- Regalfoto (Schachtelrücken)
+export const SHELF_MAX = 4; // so viele Regalfotos gehen höchstens auf einmal an Claude
+
+/**
+ * Auftrag für ein oder mehrere Regalfotos, auf denen nur die Seiten (Rücken) der Schachteln zu sehen sind.
+ * Claude liest die Titel, ersetzt Erweiterungen durch ihr Grundspiel und liefert je Grundspiel einen Eintrag.
+ */
+export function shelfPrompt(photos = 1, { search = false } = {}) {
+  return `Du hilfst mir, meine Spielesammlung (Gesellschaftsspiele) für die pädagogische Arbeit zu katalogisieren.
+${photos > 1 ? `Auf den ${photos} Fotos` : 'Auf dem Foto'} steht ein Regal mit Spieleschachteln. Meist sieht man nur die schmalen Seiten (Rücken) der Schachteln.
+
+So gehst du vor:
+1. Lies jeden Schachtelrücken, von links nach rechts und von oben nach unten: Titel, Untertitel, Verlag, Logo, Farben. Auch quer oder gedreht stehende Schrift.
+2. Bestimme zu jeder Schachtel das Spiel${search ? ', recherchiere dazu mit der Websuche zuerst auf BoardGameGeek' : ' (am besten mit der Nummer bei BoardGameGeek)'}.
+3. Ist eine Schachtel eine Erweiterung (z. B. „Carcassonne – Wirtshäuser und Kathedralen“), nimm stattdessen das Grundspiel auf und nenne die Erweiterung unter "erweiterungen_im_regal". Gibt es keine eigene Schachtel des Grundspiels, nimm es trotzdem auf.
+4. Jedes Grundspiel nur einmal, auch wenn mehrere Schachteln dazugehören.
+5. Kannst du einen Rücken nicht sicher lesen, nimm deinen besten Treffer mit "sicherheit": "niedrig" auf und schreibe unter "gelesen", was du erkennst. Erfinde keine Spiele für unlesbare Rücken, zähle sie nur unter "unlesbar".
+6. bild_url: Adresse des Titelbilds (Schachtel-Vorderseite) des Grundspiels bei BoardGameGeek (cf.geekdo-images.com), nur wenn du sie wirklich kennst; sonst weglassen.
+
+Ordne jedes Grundspiel ein:
+${VOCAB()}
+
+Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
+\`\`\`json
+{"${ANSWER_MARK}": 1, "auftrag": "regal", "unlesbar": 0, "spiele": [
+  ${ANSWER_ITEM.replace('"kennung": "…", ', '').replace('ZUSCHNITT', `,
+   "gelesen": "Text auf dem Schachtelrücken", "erweiterungen_im_regal": [{"name": "…", "bgg_id": 123456}],
+   "bild_url": "https://cf.geekdo-images.com/…"`)}
+]}
+\`\`\`
+Unbekannte Werte lässt du weg oder setzt null. Schreibe Sonderzeichen wie & direkt, nicht als HTML (&amp;).`;
+}
+
+/** Ist das eine Antwort auf ein Regalfoto? */
+export const isShelfAnswer = (raw) => looksLikeAnswer(raw) && /"auftrag"\s*:\s*"regal"/.test(String(raw));
+
+/** Nur Bildadressen von BoardGameGeek (geekdo-images.com) per https. */
+export function cleanImageUrl(u) {
+  if (typeof u !== 'string') return '';
+  try {
+    const url = new URL(decodeEntities(u.trim()));
+    return url.protocol === 'https:' && /(^|\.)geekdo-images\.com$/i.test(url.hostname) ? url.href : '';
+  } catch { return ''; }
+}
+
+/** Titel zum Vergleichen: Kleinbuchstaben, ohne Satzzeichen und doppelte Leerzeichen. */
+export const titleKey = (t) => norm(decodeEntities(String(t || ''))).replace(/&/g, ' und ').replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+
+/** Findet ein Spiel der Kartei, das zu einem Eintrag passt (gleiche BGG-Nummer oder gleicher Titel). */
+export function findSameGame(games, { bggId = null, title = '' } = {}) {
+  const key = titleKey(title);
+  return games.find((g) => bggId && g.bggId === bggId)
+    || (key ? games.find((g) => titleKey(g.title) === key || (g.bgg?.name && titleKey(g.bgg.name) === key)) : null)
+    || null;
+}
+
+/**
+ * Liest die Antwort auf ein Regalfoto.
+ * Liefert { items: [{ patch, seen, expansionsSeen, imageUrl }], unreadable, truncated }.
+ * Doppelte Grundspiele in der Antwort werden zusammengelegt.
+ */
+export function parseShelf(raw) {
+  const data = extractJSON(raw);
+  const list = Array.isArray(data) ? data : Array.isArray(data?.spiele) ? data.spiele : [];
+  const items = [];
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    const patch = itemPatch(it);
+    if (!patch.title) continue;
+    const expansionsSeen = Array.isArray(it.erweiterungen_im_regal) ? readExpansions(it.erweiterungen_im_regal) : [];
+    const same = findSameGame(items.map((x) => ({ title: x.patch.title, bggId: x.patch.bggId })), patch);
+    if (same) {
+      const prev = items.find((x) => x.patch.title === same.title);
+      prev.expansionsSeen.push(...expansionsSeen);
+      continue;
+    }
+    items.push({ patch, seen: text(it.gelesen, 200) || '', expansionsSeen, imageUrl: cleanImageUrl(it.bild_url) });
+  }
+  if (!items.length) throw new Error('In der Antwort sind keine Spiele aus dem Regal enthalten.');
+  return { items, unreadable: toInt(data?.unlesbar, 0, 999) || 0, truncated: !!data?.abgeschnitten };
 }
 
 // ---------------------------------------------------------------- Beispielspiele
