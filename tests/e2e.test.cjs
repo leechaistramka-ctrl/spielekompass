@@ -1578,6 +1578,67 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Ausleihkorb: Gast merkt Spiele, prüft den Korb und fragt gesammelt an; Besitzer nimmt einzeln an', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE.replace(/\/$/, '') });
+    const url = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      for (const t of ['Azul', 'Carcassonne', 'Dixit']) await s.create('games', { title: t, playersMin: 2, playersMax: 4, recognition: { status: 'done' } });
+      const m = await import('./js/components/verleih.js');
+      return (await m.buildShareLink(s, { titel: 'Korb-Test' })).url;
+    });
+    const g = await c.newPage();
+    await g.goto(url);
+    await g.waitForSelector('.guest-card');
+    assert((await g.locator('.korb-bar').count()) === 0, 'Leerer Korb sollte keine Leiste zeigen');
+    await g.click('.guest-card-wrap:has-text("Azul") [data-korb]');
+    await g.click('.guest-card-wrap:has-text("Dixit") [data-korb]');
+    await g.waitForSelector('.korb-bar:has-text("2 Spiele")');
+    assert((await g.getAttribute('.guest-card-wrap:has-text("Azul") [data-korb]', 'aria-pressed')) === 'true', 'Merken nicht sichtbar');
+    // Merken in der Detailansicht
+    await g.click('.guest-card:has-text("Carcassonne")');
+    await g.click('dialog[open] [data-detail-korb] [data-korb]');
+    await g.waitForSelector('dialog[open] [data-detail-korb] [aria-pressed="true"]');
+    await g.click('dialog[open] [data-close]');
+    await g.waitForSelector('.korb-bar:has-text("3 Spiele")');
+    // Der Korb bleibt beim Neuladen erhalten.
+    await g.reload();
+    await g.waitForSelector('.korb-bar:has-text("3 Spiele")');
+    // Korb prüfen, eines herausnehmen, gesammelt anfragen
+    await g.click('[data-korb-open]');
+    await g.waitForSelector('dialog.sheet-korb[open] .korb-item');
+    assert((await g.locator('dialog.sheet-korb .korb-item').count()) === 3, 'Korb zeigt nicht alle Spiele');
+    await g.click('dialog.sheet-korb .korb-item:has-text("Carcassonne") [data-korb-remove]');
+    await g.waitForFunction(() => document.querySelectorAll('dialog.sheet-korb .korb-item').length === 2);
+    assert((await g.textContent('dialog.sheet-korb [data-korb-ask]')).includes('2 Spiele anfragen'), 'Knopf nennt die Zahl nicht');
+    await g.click('dialog.sheet-korb [data-korb-ask]');
+    await g.fill('dialog[open] [name="name"]', 'Clara Korb');
+    await g.fill('dialog[open] [name="von"]', '2099-02-01');
+    await g.fill('dialog[open] [name="bis"]', '2099-02-10');
+    await g.click('dialog[open] [type="submit"]');
+    await g.waitForSelector('.sheet-send');
+    const text = await g.evaluate(() => window.__leihen.lastText);
+    assert(text.includes('diese 2 Spiele') && text.includes('• Azul') && text.includes('• Dixit') && !text.includes('Carcassonne'), 'Nachricht falsch: ' + text);
+    await g.click('.sheet-send [data-send="copy"]');
+    await g.waitForFunction(() => !document.querySelector('.korb-bar'));
+    assert((await g.evaluate(() => window.__leihen.korb.length)) === 0, 'Korb nach dem Verschicken nicht geleert');
+
+    // Besitzer: gesammelte Anfrage, ein Spiel abwählen
+    await p.goto(text.match(/http\S+#\/anfrage\/\S+/)[0]);
+    await p.waitForSelector('.sheet-anfrage [data-anfrage-item]');
+    assert((await p.locator('.sheet-anfrage [data-anfrage-item]').count()) === 2, 'Nicht beide Spiele in der Anfrage');
+    assert((await p.textContent('.sheet-anfrage [data-anfrage-ok]')).includes('2 Spiele verleihen'), 'Knopf falsch');
+    await p.click('.sheet-anfrage .anfrage-item:has-text("Dixit") input');
+    assert((await p.textContent('.sheet-anfrage [data-anfrage-ok]')).includes('1 Spiel verleihen'), 'Abwählen wirkt nicht');
+    await p.click('.sheet-anfrage [data-anfrage-ok]');
+    await p.waitForFunction(() => window.__leeway.store.list('games').some((x) => x.title === 'Azul' && x.loan));
+    const loans = await p.evaluate(() => window.__leeway.store.list('games').map((x) => [x.title, x.loan?.name || '', x.loan?.until || '']));
+    assert(JSON.stringify(loans.find((x) => x[0] === 'Azul')) === JSON.stringify(['Azul', 'Clara Korb', '2099-02-10']), 'Azul nicht verliehen: ' + JSON.stringify(loans));
+    assert(!loans.find((x) => x[0] === 'Dixit')[1], 'Abgewähltes Spiel wurde verliehen');
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Verleih-Link mit Bildern: BGG- und Web-Bilder im Link, fehlende werden gesammelt geholt, unsichere Adressen abgewiesen', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');

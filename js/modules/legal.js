@@ -139,7 +139,7 @@ export const datenschutz = {
           Ohne GitHub gibt es den langen Link: Dann steckt die Momentaufnahme (ohne Beschreibungen) ganz im Link und liegt auf keinem Server.
           Wer den Link hat, kann die Kartei lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
           <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
-          auf dem eigenen Gerät (für die nächste Anfrage) und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
+          (für die nächste Anfrage) und die im Ausleihkorb gemerkten Spiele auf dem eigenen Gerät und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
           SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Die Bilder lädt der Browser der Person, die den Link öffnet, direkt von der jeweiligen Webseite, meist von
           BoardGameGeek (BoardGameGeek, LLC, USA); dabei werden technisch bedingt ihre IP-Adresse und Browserangaben übertragen, aber keine Herkunftsseite. Die Seite weist unten darauf hin. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
 
