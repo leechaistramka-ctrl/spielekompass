@@ -80,6 +80,31 @@ export function loanDue(g, today = todayISO()) {
   return !(l.snoozeUntil && String(l.snoozeUntil) > today);
 }
 
+/** Frühere Ausleihen: höchstens so viele je Spiel merken (nur auf diesem Gerät). */
+export const LOAN_LOG_MAX = 20;
+
+/** Hängt eine beendete Ausleihe an die Liste früherer Ausleihen (neueste zuerst). */
+export function addLoanLog(g, today = todayISO()) {
+  const log = Array.isArray(g.loanLog) ? g.loanLog : [];
+  if (!g.loan) return log;
+  const l = g.loan;
+  return [{ name: l.name || '', personId: l.personId || null, since: l.since || '', back: today, viaLink: !!l.viaLink }, ...log].slice(0, LOAN_LOG_MAX);
+}
+
+/**
+ * Daten für die Ausleihliste: aktuell verliehene Spiele (am längsten weg zuerst)
+ * und frühere Ausleihen aller Spiele (zuletzt zurück zuerst).
+ */
+export function loanOverview(games, today = todayISO()) {
+  const aktuell = games.filter((g) => g.loan).map((g) => ({
+    game: g, loan: g.loan, days: daysSince(g.loan.since, today),
+    overdue: !!(g.loan.until && String(g.loan.until) < today), due: loanDue(g, today),
+  })).sort((a, b) => String(a.loan.since || '').localeCompare(String(b.loan.since || '')) || String(a.game.title).localeCompare(String(b.game.title), 'de'));
+  const frueher = games.flatMap((g) => (Array.isArray(g.loanLog) ? g.loanLog : []).map((e) => ({ game: g, ...e })))
+    .sort((a, b) => String(b.back || '').localeCompare(String(a.back || '')));
+  return { aktuell, frueher };
+}
+
 // ---------------------------------------------------------------- Realistische Spielzeit
 /*
  * Die Angabe auf der Schachtel ist bei einfachen Spielen meist richtig, bei komplexen oft viel zu knapp

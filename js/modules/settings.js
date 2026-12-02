@@ -8,6 +8,7 @@ import { GOTO_KEY } from './games.js';
 import { clearImages } from '../core/image-store.js';
 import { exportKartei, importKartei } from '../components/game-ui.js';
 import { sortPeople } from '../components/play-data.js';
+import { openLoanListDialog } from '../components/play-ui.js';
 
 const THEMES = [
   { id: 'system', label: 'Automatisch' },
@@ -27,6 +28,7 @@ export default {
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const last = s.lastExportAt;
     const ago = daysAgo(last);
+    const lent = store.list('games').filter((g) => g.loan).length;
 
     root.innerHTML = `
       ${pageHeadHTML({ eyebrow: 'System', title: 'Einstellungen' })}
@@ -53,7 +55,8 @@ export default {
         <section class="panel">
           <h2>${icon('send')} Spiele verleihen</h2>
           <p class="muted small">Ein Link, über den Freundinnen, Freunde und Kolleginnen deine Kartei ansehen und eine Ausleihe anfragen können. Erzeugen kannst du ihn in der Kartei unter „Verbindungen → Verleih-Link“.</p>
-          <div class="btn-row"><button type="button" class="btn btn-primary" data-s="verleih">${icon('send')}<span>Zum Verleih-Link</span></button></div>
+          <div class="btn-row"><button type="button" class="btn btn-primary" data-s="verleih">${icon('send')}<span>Zum Verleih-Link</span></button>
+            <button type="button" class="btn btn-ghost" data-s="loan-list">${icon('list')}<span>Ausleihliste${lent ? ` (${lent})` : ''}</span></button></div>
         </section>
 
         <section class="panel" id="personen">
@@ -135,6 +138,7 @@ export default {
           } catch { /* dann eben nur neu laden */ }
           location.reload();
         }
+        if (el.dataset.s === 'loan-list') openLoanListDialog(store);
         if (el.dataset.s === 'verleih') {
           try { sessionStorage.setItem(GOTO_KEY, 'verleih'); } catch { /* privater Modus */ }
           navigate('games');

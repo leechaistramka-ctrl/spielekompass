@@ -16,7 +16,7 @@ import {
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
-import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog } from '../components/play-ui.js';
+import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
 import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
 
 const status = (g) => g.recognition?.status || 'open';
@@ -309,7 +309,7 @@ function verleihPanelHTML(store) {
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
     <p class="muted small">Ein Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Er zeigt den Stand von dem Moment, in dem du ihn erzeugst, auch welche Spiele gerade verliehen sind.
-      Sichtbar sind Titel, Spielerzahl, Dauer, Alter, Einordnung und ein Schachtelbild aus dem Web (meist von BoardGameGeek). Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild zeigen ihre Anfangsbuchstaben. Nicht dabei: Notizen, Labels, Namen, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
+      In der Übersicht sehen Gäste Titel, Spielerzahl, Dauer, Alter, Einordnung und ein Schachtelbild aus dem Web (meist von BoardGameGeek). Tippen sie ein Spiel an, sehen sie die ganze Info: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechaniken, Komplexität, Erweiterungen und Erklärvideo. Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild zeigen ihre Anfangsbuchstaben. Nicht dabei: eigene Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
     ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Erzeugen selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
     <form class="verleih-form" data-g-form="verleih">
@@ -320,11 +320,12 @@ function verleihPanelHTML(store) {
           <input id="verleih-kontakt" name="kontakt" type="text" maxlength="100" value="${esc(v.kontakt || '')}" placeholder="Handynummer oder E-Mail (optional)" autocomplete="off">
           <p class="hint">Steht dann im Link. Damit gehen Nachrichten direkt an dich.</p></div>
       </div>
+      <label class="verleih-kurz"><input type="checkbox" name="kurz" value="1" ${v.kurz ? 'checked' : ''}><span>Kurzer Link ohne Beschreibungen <span class="muted small">(nur nötig, wenn ein Programm den langen Link abschneidet)</span></span></label>
       <div class="btn-row"><button type="submit" class="btn btn-primary" ${n ? '' : 'disabled'}>${icon('send')}<span>${lastLink ? 'Neuen Link erzeugen' : 'Verleih-Link erzeugen'}</span></button></div>
     </form>
     ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link>
         <button type="button" class="btn btn-primary" data-g="verleih-copy">${icon('copy')}<span>Kopieren</span></button></div>
-      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
+      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · ${lastLink.kurz ? 'ohne Beschreibungen' : 'mit allen Infos'} · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
       <div class="btn-row">
         ${navigator.share ? `<button type="button" class="btn btn-ghost" data-g="verleih-share">${icon('share')}<span>Teilen …</span></button>` : ''}
         <a class="btn btn-ghost" href="${esc(lastLink.url)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
@@ -367,7 +368,7 @@ function renderList(root, store) {
     ${pageHeadHTML({
       eyebrow: 'Spielekompass', title: 'Deine Spiele',
       intro: 'Deine Spiele als Kartei: fotografieren, von Claude einordnen lassen und für jede Gruppe das passende Spiel finden.',
-      actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button><button type="button" class="btn btn-ghost" data-g="verleih-goto">${icon('send')}<span>Verleih-Link</span></button>` : '',
+      actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button><button type="button" class="btn btn-ghost" data-g="verleih-goto">${icon('send')}<span>Verleih-Link</span></button><button type="button" class="btn btn-ghost" data-g="loan-list">${icon('list')}<span>Ausleihliste</span></button>` : '',
     })}
     ${games.length ? `<button type="button" class="tonight-hero" data-g="tonight">
       <span class="tonight-dice">${icon('dice')}</span>
@@ -425,7 +426,7 @@ function renderList(root, store) {
     if (e.target.dataset.gForm === 'verleih') {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim() });
+      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim(), kurz: fd.get('kurz') === '1' });
       const btn = e.target.querySelector('[type="submit"]');
       btn.disabled = true;
       try {
@@ -600,7 +601,7 @@ function renderList(root, store) {
     if (a === 'export') {
       try { toast(`${plural(await exportKartei(store), 'Spiel', 'Spiele')} exportiert`); } catch (err) { toast(err.message, 'danger'); }
     }
-    if (a.startsWith('verleih-') || a === 'anfrage-paste') await verleihAction(root, store, a);
+    if (a.startsWith('verleih-') || a === 'anfrage-paste' || a === 'loan-list') await verleihAction(root, store, a);
   });
 }
 
@@ -620,6 +621,7 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
   if (a === 'verleih-goto') { scrollToVerleih(root); return; }
+  if (a === 'loan-list') { openLoanListDialog(store); return; }
   if (a === 'verleih-bilder') {
     await openImagesBatchDialog(store);
     const b = root.querySelector('#verbindung-verleih');

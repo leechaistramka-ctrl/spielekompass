@@ -14,7 +14,7 @@ import { coverHTML, hydrateCovers } from './game-ui.js';
 import { playersText, durationText, ageText } from './game-data.js';
 import {
   sortPeople, LOAN_REMIND, DEFAULT_REMIND, playStats, daysSince, agoText, TONIGHT_TIMES, tonightCandidates, pickRandom,
-  measuredDurations, estimateDuration, aboutText,
+  measuredDurations, estimateDuration, aboutText, addLoanLog, loanOverview, shortDate,
 } from './play-data.js';
 
 // ================================================================= Personen und Gruppen
@@ -153,8 +153,55 @@ export async function openAnfrageDialog(store, code) {
 }
 
 export async function returnLoan(store, game) {
-  await store.update('games', game.id, { loan: null });
+  await store.update('games', game.id, { loan: null, loanLog: addLoanLog(game) });
   toast(`${game.title} ist zurück`);
+}
+
+// ================================================================= Ausleihliste
+/** Inhalt der Ausleihliste: wer hat was seit wann, bis wann, und frühere Ausleihen. */
+export function loanListHTML(store) {
+  const { aktuell, frueher } = loanOverview(store.list('games'));
+  const row = ({ game: g, loan: l, days, overdue, due }) => `<li class="loan-row" data-loan-row="${esc(g.id)}">
+      <button type="button" class="loan-row-main" data-loan-open="${esc(g.id)}">
+        <strong>${esc(g.title)}</strong>
+        <span>bei <strong>${esc(l.name || 'unbekannt')}</strong></span>
+        <span class="small muted">seit ${esc(shortDate(l.since))}${days != null ? ` (${esc(agoText(days))})` : ''}${l.until ? ` · zurück bis ${esc(shortDate(l.until))}` : ''}${l.viaLink ? ' · über den Verleih-Link' : ''}</span>
+        ${overdue ? '<span class="badge due-danger">Rückgabe überfällig</span>' : due ? '<span class="badge due-warn">Erinnerung fällig</span>' : ''}
+      </button>
+      <button type="button" class="btn btn-ghost btn-small" data-loan-back="${esc(g.id)}">${icon('check')}<span>Ist zurück</span></button>
+    </li>`;
+  const old = frueher.slice(0, 30).map((e) => `<li class="loan-row is-past">
+      <button type="button" class="loan-row-main" data-loan-open="${esc(e.game.id)}">
+        <strong>${esc(e.game.title)}</strong>
+        <span>${esc(e.name || 'unbekannt')}</span>
+        <span class="small muted">${esc(shortDate(e.since))} bis ${esc(shortDate(e.back))}</span>
+      </button>
+    </li>`).join('');
+  return `
+    <p class="small muted" data-loan-count>${aktuell.length ? `${esc(plural(aktuell.length, 'Spiel ist', 'Spiele sind'))} gerade verliehen.` : 'Gerade ist kein Spiel verliehen.'}</p>
+    ${aktuell.length ? `<ul class="loan-list">${aktuell.map(row).join('')}</ul>` : ''}
+    ${old ? `<h3 class="field-label">Früher ausgeliehen</h3><ul class="loan-list">${old}</ul>` : ''}
+    <p class="hint small">Die Liste bleibt nur auf diesem Gerät. Verleihen kannst du über „Verleihen“ beim Spiel oder eine Anfrage aus dem Verleih-Link.${frueher.length ? '' : ' Zurückgegebene Spiele erscheinen ab jetzt unter „Früher ausgeliehen“.'}</p>`;
+}
+
+/** Öffnet die Ausleihliste als eigenes Fenster. */
+export function openLoanListDialog(store) {
+  const dlg = openDialog({ title: 'Ausleihliste', subtitle: 'Wer hat was und seit wann?', className: 'sheet-loanlist', bodyHTML: loanListHTML(store) });
+  dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
+    <button type="button" class="btn btn-primary" data-close>Schließen</button></footer>`);
+  const body = dlg.querySelector('.sheet-body');
+  dlg.addEventListener('click', async (e) => {
+    const back = e.target.closest('[data-loan-back]');
+    if (back) {
+      const g = store.get('games', back.dataset.loanBack);
+      if (g?.loan) { back.disabled = true; await returnLoan(store, g); }
+      body.innerHTML = loanListHTML(store);
+      return;
+    }
+    const open = e.target.closest('[data-loan-open]');
+    if (open) { dlg.close(); navigate('games/' + open.dataset.loanOpen); }
+  });
+  return dlg;
 }
 
 // ================================================================= Heute gespielt

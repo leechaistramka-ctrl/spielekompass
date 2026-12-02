@@ -691,6 +691,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await pp.waitForSelector('.game-loan:not(.is-loaned)');
       g = (await col('games')).find((x) => x.id === first.id);
       assert(!g.loan, 'Verleih nicht beendet');
+      assert(g.loanLog?.[0]?.name === 'Anna' && g.loanLog[0].back, 'Frühere Ausleihe nicht gemerkt: ' + JSON.stringify(g.loanLog));
     });
 
     await test('Heute gespielt: ein Tipp trägt ein, Mitspielende wählbar, Zähler an der Karte', async () => {
@@ -1372,7 +1373,9 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE.replace(/\/$/, '') });
     await p.evaluate(async () => {
       const s = window.__leeway.store;
-      await s.create('games', { title: 'Pandemie', playersMin: 2, playersMax: 4, durationMin: 45, ageMin: 8, category: 'kenner', mechanics: ['kooperativ'], competences: ['zusammenarbeit'], notes: 'NOTIZ-GEHEIM', labels: ['favorit'], recognition: { status: 'done' } });
+      await s.create('games', { title: 'Pandemie', playersMin: 2, playersMax: 4, durationMin: 45, ageMin: 8, category: 'kenner', mechanics: ['kooperativ'], competences: ['zusammenarbeit'], notes: 'NOTIZ-GEHEIM', labels: ['favorit'], recognition: { status: 'done' },
+        description: 'Gemeinsam gegen vier Seuchen. BESCHREIBUNG-OK', pedagogy: 'Gut für Absprachen im Team. PAEDAGOGIK-OK', publisher: 'Z-Man', weight: 2.4,
+        videoUrl: 'https://www.youtube.com/watch?v=abc', videoChannel: 'Brettspiel-Kanal', expansions: [{ name: 'Auf Messers Schneide', owned: true }, { name: 'NICHT-DA', owned: false }] });
       const d = await s.create('games', { title: 'Dixit', playersMin: 3, playersMax: 8, durationMin: 30, ageMin: 8, category: 'familie', competences: ['kreativitaet'], recognition: { status: 'done' } });
       await s.update('games', d.id, { loan: { personId: 'x', name: 'NAME-GEHEIM', since: '2026-11-01', until: '2099-12-24', remindDays: 0 } });
       await s.create('games', { title: 'Beispiel', sample: true });
@@ -1404,6 +1407,11 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await g.click('[data-t="frei"]');
     assert((await g.locator('.guest-card').count()) === 1, 'Filter „Nur freie Spiele“ wirkt nicht');
     await g.click('.guest-card:has-text("Pandemie")');
+    // Volle Info in der Detailansicht der Gäste
+    const det = await g.textContent('dialog[open]');
+    for (const t of ['BESCHREIBUNG-OK', 'PAEDAGOGIK-OK', 'Z-Man', 'Komplexität 2,4 von 5', 'Auf Messers Schneide', 'Brettspiel-Kanal']) assert(det.includes(t), 'Detail ohne ' + t);
+    assert(!det.includes('NICHT-DA'), 'Nicht vorhandene Erweiterung angezeigt');
+    assert((await g.getAttribute('dialog[open] [data-guest-video]', 'href')) === 'https://www.youtube.com/watch?v=abc', 'Erklärvideo fehlt');
     await g.click('[data-ask]');
     await g.fill('dialog[open] [name="name"]', 'Ben Gast');
     await g.fill('dialog[open] [name="von"]', '2099-01-05');
@@ -1427,6 +1435,27 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(loan.name === 'Ben Gast' && loan.since === '2099-01-05' && loan.until === '2099-01-12' && loan.remindDays === 8, 'Verleih falsch: ' + JSON.stringify(loan));
     assert(await p.evaluate(() => window.__leeway.store.list('people').some((x) => x.name === 'Ben Gast')), 'Person nicht angelegt');
     assert(p.url().endsWith('#/games'), 'Nach der Anfrage nicht in der Kartei: ' + p.url());
+
+    // Ausleihliste: oben in der Kartei und in den Einstellungen
+    await p.click('.page-head [data-g="loan-list"]');
+    await p.waitForSelector('dialog.sheet-loanlist[open]');
+    let list = await p.textContent('dialog.sheet-loanlist');
+    assert(list.includes('2 Spiele sind gerade verliehen') && list.includes('NAME-GEHEIM') && list.includes('Ben Gast') && list.includes('zurück bis'), 'Ausleihliste unvollständig: ' + list);
+    assert((await p.locator('dialog.sheet-loanlist .loan-row').first().textContent()).includes('Dixit'), 'Am längsten verliehenes Spiel nicht zuerst');
+    await p.click('dialog.sheet-loanlist .loan-row:has-text("Pandemie") [data-loan-back]');
+    await p.waitForFunction(() => document.querySelector('dialog.sheet-loanlist')?.textContent.includes('Früher ausgeliehen'));
+    list = await p.textContent('dialog.sheet-loanlist');
+    assert(list.includes('1 Spiel ist gerade verliehen'), 'Zähler nach Rückgabe falsch: ' + list);
+    await p.click('dialog.sheet-loanlist .loan-row:has-text("Dixit") [data-loan-open]');
+    await p.waitForFunction(() => /#\/games\/./.test(location.hash) && !document.querySelector('dialog.sheet-loanlist[open]'));
+    await p.goto(BASE + '#/settings');
+    assert((await p.textContent('[data-s="loan-list"]')).includes('(1)'), 'Ausleihliste fehlt in den Einstellungen');
+    await p.click('[data-s="loan-list"]');
+    await p.waitForSelector('dialog.sheet-loanlist[open] .loan-row.is-past');
+    await p.click('dialog.sheet-loanlist [data-close]');
+    // Pandemie wieder verliehen für Weg 2
+    await p.goto(BASE + '#/games');
+    await p.evaluate(() => { const s = window.__leeway.store; const x = s.list('games').find((y) => y.title === 'Pandemie'); return s.update('games', x.id, { loan: { personId: 'y', name: 'Ben Gast', since: '2099-01-05' } }); });
 
     // Weg 2: Nachricht kopieren und „Anfrage übernehmen“
     await p.evaluate((t) => navigator.clipboard.writeText(t), text);
@@ -1530,6 +1559,26 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.waitForFunction(() => document.querySelector('#verbindung-verleih')?.textContent.includes('1 Spiel hat noch kein Bild'), null, { timeout: 5000 })
       .catch(() => { throw new Error('Zähler nicht aktualisiert'); });
     assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
+  await test('Verleih-Link: volle Infos gekürzt, kurzer Link ohne Beschreibungen, alte Links lesbar', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const r = await p.evaluate(async () => {
+      const m = await import('./js/components/verleih.js');
+      const g = { id: 'abcdef12-3456', title: 'Test', description: 'Wort '.repeat(400), pedagogy: 'P', videoUrl: 'javascript:alert(1)', weight: 9, notes: 'GEHEIM', loanLog: [{ name: 'GEHEIM' }] };
+      const full = m.snapshotRow(g);
+      const kurz = m.snapshotRow(g, { full: false });
+      const back = m.rowToGame(full);
+      const alt = m.rowToGame(kurz);
+      return { fullLen: full.length, kurzLen: kurz.length, descLen: back.description.length, ends: back.description.endsWith('…'), video: back.videoUrl, weight: back.weight,
+        json: JSON.stringify(full), altDesc: alt.description, altExp: alt.expansions.length };
+    });
+    assert(r.fullLen === 23 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
+    assert(r.descLen <= 900 && r.ends, 'Beschreibung nicht gekürzt: ' + r.descLen);
+    assert(r.video === '' && r.weight === null, 'Unsichere Werte durchgelassen');
+    assert(!r.json.includes('GEHEIM'), 'Private Angaben in der Zeile');
+    assert(r.altDesc === '' && r.altExp === 0, 'Alter Link nicht lesbar');
     await c.close();
   });
 
