@@ -6,12 +6,12 @@ import { emptyStateHTML, pageHeadHTML, confirmDialog, toast, openDialog } from '
 import { href, navigate } from '../core/router.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, TIME_STEPS, labelLabel, videoSearchUrl, mergeExpansions, sortExpansions, categoryLabel, mechanicLabel, competenceLabel,
-  playersText, durationText, ageText, timeLabel, isRecognized, needsExpansions, EXP_BATCH, SORTS, DEFAULT_SORT, sortResults, emptyFilter, filterActive, filterCount, filterGames, sampleGames,
+  playersText, durationText, ageText, timeLabel, isRecognized, needsExpansions, EXP_BATCH, SORTS, DEFAULT_SORT, sortResults, emptyFilter, filterActive, filterCount, filterGames, sampleGames, sameImageGroups,
 } from '../components/game-data.js';
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, addShelfPhotos, shelfSummary,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openImagesRecheckDialog, addShelfPhotos, shelfSummary,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
@@ -331,6 +331,8 @@ let coverState = null;
 let coverTimer = null;
 // Spiele ohne Bild aus dem Web (für die Meldung „Cover für X von Y Spielen“), gesetzt beim Zeichnen des Blocks.
 let coverGames = { all: 0, without: [] };
+/** Bildadresse eines Spiels für den Verleih-Link (wie in der Momentaufnahme). */
+const coverOfGame = (g) => imageUrl(imagePath(g));
 const titleList = (titles, max = 5) => titles.slice(0, max).map((t) => `„${t}“`).join(', ') + (titles.length > max ? ` und ${titles.length - max} weitere` : '');
 /** Zusatz: welche Spiele kein Cover haben und warum (eigene Fotos werden nie hochgeladen). */
 function withoutCoverHTML() {
@@ -419,6 +421,7 @@ function verleihPanelHTML(store) {
   const n = shareableGames(store).length;
   const noImgGames = shareableGames(store).filter((g) => !imagePath(g));
   const noImg = noImgGames.length;
+  const sameGroups = sameImageGroups(shareableGames(store), coverOfGame);
   coverGames = { all: n, without: noImgGames.map((g) => ({ title: g.title, own: !!g.cover })) };
   const noText = shareableGames(store).filter((g) => !String(g.description || '').trim()).length;
   const link = shortLink();
@@ -428,6 +431,9 @@ function verleihPanelHTML(store) {
       Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
     ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild aus dem Web:</strong> ${esc(titleList(noImgGames.map((g) => g.title)))}. <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
+    ${sameGroups.length ? `<div class="verleih-images" data-verleih-gleich><p class="small"><strong>Gleiches Cover bei mehreren Spielen:</strong> ${sameGroups.map((list) => esc(titleList(list.map((g) => g.title)))).join('; ')}.
+      <span class="muted">Sind das verschiedene Ausgaben, sucht Claude für jede das passende Cover.</span></p>
+      <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder-ausgabe">${icon('sparkle')}<span>Cover der Ausgaben prüfen</span></button></div></div>` : ''}
     ${noText ? `<p class="small" data-verleih-notext><strong>${esc(plural(noText, 'Spiel hat', 'Spiele haben'))} noch keine Beschreibung.</strong> <span class="muted">Gäste sehen dort nur die Eckdaten. Claude ergänzt, worum es geht und wofür es sich pädagogisch eignet, ohne Zusatzkosten.</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-texte">${icon('sparkle')}<span>Beschreibungen über Claude ergänzen</span></button></div>` : ''}
     ${connected ? `<p class="api-state is-on">${icon('check')}<span>GitHub verbunden: ${esc(gh.repo)}</span></p>` : githubSetupHTML()}
@@ -797,6 +803,12 @@ async function verleihAction(root, store, a) {
   if (a === 'verleih-key-copy' || a === 'verleih-secret-name') {
     const text = a === 'verleih-key-copy' ? linkIdentity().key : SECRET_NAME;
     try { await navigator.clipboard.writeText(text); toast(a === 'verleih-key-copy' ? 'Schlüssel kopiert – jetzt bei GitHub einfügen' : 'Name kopiert'); } catch { toast(`Bitte von Hand abschreiben: ${text}`, 'info'); }
+    return;
+  }
+  if (a === 'verleih-bilder-ausgabe') {
+    const ids = sameImageGroups(shareableGames(store), coverOfGame).flat().map((g) => g.id);
+    await openImagesRecheckDialog(store, ids, coverOfGame);
+    redrawVerleih(root, store);
     return;
   }
   if (a === 'verleih-texte') {

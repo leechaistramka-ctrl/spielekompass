@@ -1912,6 +1912,40 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Gleiches Cover bei zwei Ausgaben: Hinweis, Claude sucht je Ausgabe, BGG-Nummer wird ersetzt', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
+    await c.route('https://cf.geekdo-images.com/**', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'image/png', 'access-control-allow-origin': '*' }, body: png }));
+    const ids = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      const img = 'https://cf.geekdo-images.com/ts1__thumb/img/x=/pic1.jpg';
+      const a = await s.create('games', { title: 'Thunderstone', year: 2009, bggId: 53953, bggImage: img, recognition: { status: 'done' } });
+      const b = await s.create('games', { title: 'Thunderstone Quest', year: 2018, bggId: 53953, bggImage: img, recognition: { status: 'done' } });
+      await s.create('games', { title: 'Azul', bggImage: 'https://cf.geekdo-images.com/azul__thumb/img/x=/pic2.jpg', recognition: { status: 'done' } });
+      return [a.id, b.id];
+    });
+    await p.goto(BASE + '#/settings');
+    await p.reload();
+    await p.waitForSelector('[data-verleih-gleich]');
+    const hint = await p.textContent('[data-verleih-gleich]');
+    assert(hint.includes('„Thunderstone“, „Thunderstone Quest“') && !hint.includes('Azul'), 'Hinweis auf gleiches Cover falsch: ' + hint);
+    await p.click('[data-g="verleih-bilder-ausgabe"]');
+    await p.waitForSelector('.sheet-batch');
+    const prompt = await p.textContent('.sheet-batch .recog-prompt pre');
+    assert(prompt.includes('"auftrag": "bilder-ausgabe"') && prompt.includes('genau dieser Ausgabe') && !prompt.includes('Azul') && !prompt.includes('BoardGameGeek-Nummer 53953'), 'Auftrag falsch');
+    await p.fill('.sheet-batch [data-r-answer]', '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'bilder-ausgabe', spiele: [
+      { kennung: ids[1], bgg_id: 233371, bild_url: 'https://cf.geekdo-images.com/tsq__thumb/img/x=/pic3.jpg' },
+    ] }) + '\n```');
+    await p.click('.sheet-batch [data-r="apply"]');
+    await p.waitForSelector('[data-verleih-gleich]', { state: 'detached' });
+    const games = await p.evaluate(() => window.__leeway.store.list('games').map((g) => [g.title, g.bggId, g.bggImage]));
+    const q = games.find((g) => g[0] === 'Thunderstone Quest');
+    const t = games.find((g) => g[0] === 'Thunderstone');
+    assert(q[1] === 233371 && q[2].includes('tsq') && t[1] === 53953 && t[2].includes('ts1'), 'Cover oder BGG-Nummer falsch übernommen: ' + JSON.stringify(games));
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Cover-Action (tools/verleih-cover.mjs): Auftrag entschlüsseln, Bild holen, verkleinern, verschlüsseln', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const key = 'Q'.repeat(42) + 'A';

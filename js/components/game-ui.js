@@ -11,7 +11,7 @@ import { openDialog, fieldHTML, toast } from '../core/ui.js';
 import { putImage, getImage, imageURL, deleteImage, blobToDataURL, dataURLToBlob } from '../core/image-store.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
-  imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH,
+  imagesPrompt, needsImage, IMG_BATCH, sameImageGroups, textsPrompt, needsText, TEXT_BATCH,
 } from './game-data.js';
 import { hasApiKey, recognizeGame, recognizeShelf } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
@@ -643,7 +643,7 @@ export async function applyRecognition(store, answer, ids, options = {}) {
   const changes = parseRecognition(answer, ids, options);
   if (options.info) options.info.truncated = !!changes.truncated;
   const done = [];
-  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage, onlyTexts } of changes) {
+  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage, onlyTexts, edition } of changes) {
     if (!store.get('games', id)) continue;
     if (onlyTexts) {
       // Nur leere Felder füllen: eigene Beschreibungen bleiben unangetastet.
@@ -658,7 +658,7 @@ export async function applyRecognition(store, answer, ids, options = {}) {
     if (onlyImage) {
       // Nur Bild aus dem Web: Adresse merken (Verleih-Link) und als Titelbild nehmen, wenn noch keins da ist.
       const { bggIdFound, ...p } = patch;
-      if (bggIdFound && !store.get('games', id).bggId) p.bggId = bggIdFound;
+      if (bggIdFound && (edition || !store.get('games', id).bggId)) { p.bggId = bggIdFound; p.bggUrl = `https://boardgamegeek.com/boardgame/${bggIdFound}`; }
       await store.update('games', id, p);
       await setCoverFromUrl(store, id, p.bggImage);
       continue;
@@ -1080,6 +1080,19 @@ export const openTextsBatchDialog = (store) => openTextBatchDialog(store, {
   noneText: 'Alle Spiele haben schon eine Beschreibung.',
   doneText: (n, left) => `Beschreibungen für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} offen` : ''}`,
 });
+
+/** Gleiches Cover bei mehreren Spielen (z. B. zwei Ausgaben): Claude sucht für jedes das Cover genau seiner Ausgabe. */
+export function openImagesRecheckDialog(store, ids, imageOf) {
+  const set = new Set(ids);
+  const shared = (g) => set.has(g.id) && sameImageGroups(store.list('games'), imageOf).some((list) => list.some((x) => x.id === g.id));
+  return openTextBatchDialog(store, {
+    need: shared, size: IMG_BATCH, prompt: (games) => imagesPrompt(games, { recheck: true }),
+    title: 'Cover der Ausgaben prüfen', againLabel: 'Cover der Ausgaben prüfen', applyLabel: 'Cover übernehmen',
+    intro: 'Diese Spiele haben bisher dasselbe Cover. Claude sucht für jedes das Cover genau seiner Ausgabe (Titel, Verlag, Jahr). Ein Text-Auftrag an deine Claude-App, ohne Zusatzkosten; in Claude sollte die Websuche eingeschaltet sein. Danach „Link aktualisieren“ tippen.',
+    noneText: 'Diese Spiele haben inzwischen verschiedene Cover.',
+    doneText: (n, left) => `Cover für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – ${left} haben noch dasselbe Bild` : ''}`,
+  });
+}
 
 // ================================================================= Kartei sichern
 export const KARTEI_APP = 'leeway-spielekompass';

@@ -439,18 +439,36 @@ export const IMG_BATCH = 20; // so viele Spiele je Sammel-Auftrag
 /** Spiele ohne Bildadresse von BoardGameGeek (für den Verleih-Link). */
 export const needsImage = (g) => !g.sample && !!g.title && g.title !== NEW_TITLE && !g.bggImage && !(g.coverSource === 'bgg' && g.coverUrl);
 
-export function imagesPrompt(games) {
-  const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}`).join('\n');
+/**
+ * Spiele, die dieselbe Bildadresse haben (z. B. zwei Ausgaben von Thunderstone mit dem Cover der ersten).
+ * Liefert Gruppen von Spielen; imageOf(g) liefert die Bildadresse.
+ */
+export function sameImageGroups(games, imageOf) {
+  const by = new Map();
+  for (const g of games) {
+    const url = imageOf(g);
+    if (!url) continue;
+    if (!by.has(url)) by.set(url, []);
+    by.get(url).push(g);
+  }
+  return [...by.values()].filter((list) => list.length > 1);
+}
+
+export function imagesPrompt(games, { recheck = false } = {}) {
+  const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId && !recheck ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}`).join('\n');
   return `Ich pflege meine Spielesammlung (Gesellschaftsspiele) und brauche zu jedem dieser ${games.length === 1 ? 'Spiele' : `${games.length} Spiele`} das Titelbild von BoardGameGeek:
 ${list}
-
-- bgg_id: Nummer des Spiels bei BoardGameGeek (bei Erweiterungen die des Grundspiels). Steht oben schon eine, nimm diese.
+${recheck ? `
+Achtung: Bei diesen Spielen ist bisher dasselbe Bild hinterlegt, obwohl es verschiedene Spiele oder Ausgaben sind (z. B. Erstausgabe, Neuauflage, Nachfolger, Erweiterung).
+Suche für jedes das Cover genau dieser Ausgabe: Titel genau lesen, Verlag und Jahr beachten. Zwei Spiele bekommen nur dann dasselbe Bild, wenn es wirklich dieselbe Ausgabe ist.
+` : ''}
+- bgg_id: Nummer ${recheck ? 'genau dieser Ausgabe' : 'des Spiels'} bei BoardGameGeek${recheck ? '' : ' (bei Erweiterungen die des Grundspiels). Steht oben schon eine, nimm diese'}.
 - bild_url: ${IMAGE_RULE}.
 - Nutze dafür die Websuche bzw. das Öffnen von Webseiten. Jedes Spiel genau einmal, mit seiner Kennung.
 
 Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
 \`\`\`json
-{"${ANSWER_MARK}": 1, "auftrag": "bilder", "spiele": [
+{"${ANSWER_MARK}": 1, "auftrag": "${recheck ? 'bilder-ausgabe' : 'bilder'}", "spiele": [
   {"kennung": "…", "bgg_id": 178900, "bild_url": "https://cf.geekdo-images.com/…"}
 ]}
 \`\`\`
@@ -645,7 +663,8 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
   if (!items.length) throw new Error('In der Antwort sind keine Spiele enthalten.');
   const onlyExpansions = data?.auftrag === 'erweiterungen';
   const onlyDuration = data?.auftrag === 'spielzeit';
-  const onlyImages = data?.auftrag === 'bilder';
+  const onlyImages = data?.auftrag === 'bilder' || data?.auftrag === 'bilder-ausgabe';
+  const edition = data?.auftrag === 'bilder-ausgabe'; // Ausgabe nachgeprüft: BGG-Nummer darf ersetzt werden
   const onlyTexts = data?.auftrag === 'texte';
   const used = new Set();
   const result = [];
@@ -663,7 +682,7 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
       const patch = { bggImage: img };
       const bgg = toInt(it.bgg_id, 1, 99999999);
       if (bgg) patch.bggIdFound = bgg;
-      result.push({ id, patch, onlyImage: true });
+      result.push({ id, patch, onlyImage: true, edition });
       return;
     }
     if (onlyTexts) {
