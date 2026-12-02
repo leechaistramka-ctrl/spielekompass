@@ -892,6 +892,7 @@ body[data-module="ideas"] .fab { display: none; }
 @media (min-width: 760px) { .guest { padding-left: max(28px, env(safe-area-inset-left)); padding-right: max(28px, env(safe-area-inset-right)); } }
 .guest .finder { margin-bottom: 18px; }
 .guest-card { font: inherit; text-align: left; padding: 0; cursor: pointer; width: 100%; }
+.guest-teaser { margin: 4px 0 6px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .guest-foot { margin-top: 18px; }
 .guest-loading { display: flex; align-items: center; gap: 10px; padding: 40px 0; }
 .guest-detail { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 12px; }

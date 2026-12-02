@@ -13,7 +13,7 @@ import { esc, plural, todayISO, addDaysISO, formatDate } from './core/utils.js';
 import { openDialog, openFormDialog, toast, emptyStateHTML } from './core/ui.js';
 import {
   CATEGORIES, COMPETENCES, TIME_STEPS, categoryLabel, mechanicLabel, competenceLabel,
-  playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames,
+  playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames, videoSearchUrl,
 } from './components/game-data.js';
 import { readShareLink, karteiFromData, encodeAnfrage, anfrageLink, anfrageText, kontaktArt, telDigits } from './components/verleih.js';
 import { parseShortHash, loadShort } from './components/verleih-github.js';
@@ -101,6 +101,7 @@ function cardHTML({ game: g, hits, ideal }) {
     <div class="game-card-body">
       <h3 class="game-title">${esc(g.title)}</h3>
       ${facts.length ? `<p class="game-facts">${facts.map(esc).join(' · ')}</p>` : ''}
+      ${g.description || g.pedagogy ? `<p class="guest-teaser small">${esc(g.description || g.pedagogy)}</p>` : ''}
       <div class="game-badges">
         ${statusBadge(g)}
         ${g.category ? `<span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span>` : ''}
@@ -211,6 +212,8 @@ const fact = (ic, label, value) => (value ? `<div class="game-fact">${icon(ic)}<
 const badges = (list, label, cls = '') => list.map((x) => `<span class="badge ${cls}">${esc(label ? label(x) : x)}</span>`).join('');
 
 /** Die ganze Info zu einem Spiel, aufgebaut wie die Detailansicht in der eigenen Kartei. */
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+
 function detailHTML(g) {
   return `
     <div class="guest-detail">
@@ -237,8 +240,14 @@ function detailHTML(g) {
       <div class="game-badges">${badges(g.mechanics || [], mechanicLabel)}${badges(g.tags || [], null, 'badge-tag')}</div>
     </section>` : ''}
     ${(g.expansions || []).length ? `<section class="panel"><h2>Erweiterungen dabei</h2><div class="game-badges">${badges(g.expansions, null, 'badge-tag')}</div></section>` : ''}
-    ${g.videoUrl ? `<section class="panel"><h2>${icon('play')} Erklärvideo</h2><p><a class="btn btn-primary" href="${esc(g.videoUrl)}" target="_blank" rel="noopener noreferrer" data-guest-video>${icon('play')}<span>Erklärvideo ansehen${g.videoChannel ? ` · ${esc(g.videoChannel)}` : ''}</span></a></p></section>` : ''}
-    ${g.bggId ? `<p><a href="https://boardgamegeek.com/boardgame/${esc(String(g.bggId))}" target="_blank" rel="noopener noreferrer">${icon('links')} Mehr über das Spiel auf BoardGameGeek</a></p>` : ''}
+    <section class="panel"><h2>${icon('play')} Erklärvideo</h2>
+      ${g.videoUrl ? `<p><a class="btn btn-primary" href="${esc(g.videoUrl)}" target="_blank" rel="noopener noreferrer" data-guest-video>${icon('play')}<span>Erklärvideo ansehen${g.videoChannel ? ` · ${esc(g.videoChannel)}` : ''}</span></a></p>` : ''}
+      <div class="btn-row"><a class="btn ${g.videoUrl ? 'btn-quiet' : 'btn-ghost'}" href="${esc(videoSearchUrl(g))}" target="_blank" rel="noopener noreferrer" data-guest-video-search>${icon('search')}<span>${g.videoUrl ? 'Weitere Erklärvideos suchen' : 'Erklärvideo auf YouTube suchen'}</span></a></div>
+    </section>
+    ${g.bggId || (g.sources || []).length ? `<section class="panel"><h2>Quellen</h2><ul class="source-list" data-guest-sources>
+      ${g.bggId ? `<li><a href="https://boardgamegeek.com/boardgame/${esc(String(g.bggId))}" target="_blank" rel="noopener noreferrer">${icon('links')}<span>BoardGameGeek</span></a></li>` : ''}
+      ${(g.sources || []).map((u) => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${icon('links')}<span>${esc(hostOf(u))}</span></a></li>`).join('')}
+    </ul></section>` : ''}
     ${g.description || g.pedagogy ? '' : '<p class="small muted">Zu diesem Spiel gibt es noch keine Beschreibung.</p>'}`;
 }
 

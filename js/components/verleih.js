@@ -138,12 +138,14 @@ export function detailRow(g) {
     // Ab 1.12.0: Themen-Schlagworte und realistische Spielzeit (eigene Angabe, sonst Schätzung von Claude).
     (g.tags || []).filter(Boolean).slice(0, 12).map((t) => clip(t, 40)),
     Number(g.ownMinutes || g.realMinutes) || 0, Number(g.explainMinutes) || 0,
+    // Ab 1.14.1: Quellen (nur https-Adressen, ohne die BoardGameGeek-Seite, die kommt aus der BGG-Nummer).
+    [...new Set((g.sources || []).map(httpsUrl).filter((u) => u && u !== g.bggUrl))].slice(0, 6),
   ];
 }
 
 export function rowToGame(r) {
   const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
-    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes] = r;
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
@@ -156,6 +158,7 @@ export function rowToGame(r) {
     expansions: Array.isArray(expansions) ? expansions.map(String).filter(Boolean) : [],
     tags: Array.isArray(tags) ? tags.map(String).filter(Boolean) : [],
     realMinutes: Number(realMinutes) > 0 ? Number(realMinutes) : null, explainMinutes: Number(explainMinutes) > 0 ? Number(explainMinutes) : null,
+    sources: Array.isArray(sources) ? sources.map(httpsUrl).filter(Boolean).slice(0, 6) : [],
   };
 }
 

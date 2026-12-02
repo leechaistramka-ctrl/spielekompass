@@ -355,13 +355,15 @@ function verleihPanelHTML(store) {
   const connected = hasGithub();
   const n = shareableGames(store).length;
   const noImg = shareableGames(store).filter((g) => !imagePath(g)).length;
+  const noText = shareableGames(store).filter((g) => !String(g.description || '').trim() && !String(g.pedagogy || '').trim()).length;
   const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
-    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen und Erklärvideo, dazu ein Schachtelbild aus dem Web und ob das Spiel frei ist.
+    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen, Erklärvideo und Quellen, dazu ein Schachtelbild aus dem Web und ob das Spiel frei ist.
       Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
     ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
+    ${noText ? `<p class="small" data-verleih-notext><strong>${esc(plural(noText, 'Spiel hat', 'Spiele haben'))} noch keine Beschreibung.</strong> <span class="muted">Gäste sehen dort nur die Eckdaten. Mit „Mit Claude erkennen“ im Spiel kommen Beschreibung und pädagogischer Einsatz dazu.</span></p>` : ''}
     ${connected ? `<p class="api-state is-on">${icon('check')}<span>GitHub verbunden: ${esc(gh.repo)}</span></p>` : githubSetupHTML()}
     <form class="verleih-form" data-g-form="verleih">
       <div class="form-grid">
@@ -591,7 +593,8 @@ export function mountConnections(root, store) {
     if (e.target.dataset.gForm === 'verleih') {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim() });
+      // kurz: false räumt die alte Einstellung „Kurzer Link ohne Beschreibungen“ (1.11.0) auf: der kurze Link enthält immer alle Infos.
+      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim(), kurz: false });
       const btn = e.target.querySelector('[type="submit"]');
       btn.disabled = true;
       try {
@@ -600,7 +603,7 @@ export function mountConnections(root, store) {
           await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
         } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
         btn.querySelector('span').textContent = 'Wird hochgeladen …';
-        const { data, count } = shareData(store, v);
+        const { data, count } = shareData(store, { titel: v.titel, kontakt: v.kontakt, kurz: false });
         const res = await publishShort(data);
         liveState = 'pruefen';
         redrawVerleih(root, store);

@@ -1441,7 +1441,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const s = window.__leeway.store;
       await s.create('games', { title: 'Pandemie', playersMin: 2, playersMax: 4, durationMin: 45, ageMin: 8, category: 'kenner', mechanics: ['kooperativ'], competences: ['zusammenarbeit'], notes: 'NOTIZ-GEHEIM', labels: ['favorit'], recognition: { status: 'done' },
         description: 'Gemeinsam gegen vier Seuchen. BESCHREIBUNG-OK', pedagogy: 'Gut für Absprachen im Team. PAEDAGOGIK-OK', publisher: 'Z-Man', weight: 2.4,
-        videoUrl: 'https://www.youtube.com/watch?v=abc', videoChannel: 'Brettspiel-Kanal', expansions: [{ name: 'Auf Messers Schneide', owned: true }, { name: 'NICHT-DA', owned: false }] });
+        videoUrl: 'https://www.youtube.com/watch?v=abc', videoChannel: 'Brettspiel-Kanal', expansions: [{ name: 'Auf Messers Schneide', owned: true }, { name: 'NICHT-DA', owned: false }],
+        bggId: 30549, bggUrl: 'https://boardgamegeek.com/boardgame/30549', sources: ['https://boardgamegeek.com/boardgame/30549', 'https://www.spielbox.de/pandemie', 'javascript:alert(1)'] });
       const d = await s.create('games', { title: 'Dixit', playersMin: 3, playersMax: 8, durationMin: 30, ageMin: 8, category: 'familie', competences: ['kreativitaet'], recognition: { status: 'done' } });
       await s.update('games', d.id, { loan: { personId: 'x', name: 'NAME-GEHEIM', since: '2026-11-01', until: '2099-12-24', remindDays: 0 } });
       await s.create('games', { title: 'Beispiel', sample: true });
@@ -1465,6 +1466,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.fill('#github-token', token);
     await p.click('[data-g-form="github"] [type="submit"]');
     await p.waitForSelector('#verbindung-verleih .api-state:has-text("test/spielekompass")');
+    // Alte Einstellung aus 1.11.0 („Kurzer Link ohne Beschreibungen“) darf den kurzen Link nicht mehr kürzen.
+    await p.evaluate(() => localStorage.setItem('leeway-spielekompass-verleih', JSON.stringify({ kurz: true })));
     await p.fill('#verleih-titel', 'Spiele von Anna');
     await p.fill('#verleih-kontakt', '0171 1234567');
     await p.click('[data-g-form="verleih"] [type="submit"]');
@@ -1495,6 +1498,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert((await g.textContent('h1')) === 'Spiele von Anna', 'Überschrift fehlt');
     assert((await g.locator('.guest-card').count()) === 2, 'Anzahl Spiele falsch');
     assert((await g.textContent('.guest-card:has-text("Dixit")')).includes('verliehen bis'), 'Verliehen-Status fehlt');
+    assert((await g.textContent('.guest-card:has-text("Pandemie") .guest-teaser')).includes('Gemeinsam gegen vier Seuchen'), 'Karte zeigt nicht, worum es geht');
     // Blättern in der Detailansicht, ohne zu schließen: Pfeil und Wischen
     await g.click('.guest-card >> nth=0');
     const first = await g.textContent('dialog[open] .sheet-head h2');
@@ -1519,6 +1523,10 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     for (const t of ['Worum geht es?', 'BESCHREIBUNG-OK', 'Pädagogisch', 'PAEDAGOGIK-OK', 'Z-Man', '2,4 von 5', 'Auf Messers Schneide', 'Brettspiel-Kanal']) assert(det.includes(t), 'Detail ohne ' + t);
     assert(!det.includes('NICHT-DA'), 'Nicht vorhandene Erweiterung angezeigt');
     assert((await g.getAttribute('dialog[open] [data-guest-video]', 'href')) === 'https://www.youtube.com/watch?v=abc', 'Erklärvideo fehlt');
+    assert((await g.getAttribute('dialog[open] [data-guest-video-search]', 'href')).startsWith('https://www.youtube.com/results?'), 'Videosuche fehlt');
+    const quellen = await g.$$eval('dialog[open] [data-guest-sources] a', (as) => as.map((a) => a.getAttribute('href')));
+    assert(quellen.length === 2 && quellen.includes('https://www.spielbox.de/pandemie') && quellen.includes('https://boardgamegeek.com/boardgame/30549'), 'Quellen falsch: ' + quellen);
+    assert(!/Meine Labels|Gespielt|Heute gespielt/.test(det), 'Labels oder Spielprotokoll sichtbar');
     await g.click('[data-ask]');
     await g.fill('dialog[open] [name="name"]', 'Ben Gast');
     await g.fill('dialog[open] [name="von"]', '2099-01-05');
@@ -1745,7 +1753,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       return { fullLen: full.length, kurzLen: kurz.length, descLen: back.description.length, ends: back.description.endsWith('…'), video: back.videoUrl, weight: back.weight,
         json: JSON.stringify(full), altDesc: alt.description, altExp: alt.expansions.length };
     });
-    assert(r.fullLen === 26 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
+    assert(r.fullLen === 27 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
     assert(r.descLen <= 900 && r.ends, 'Beschreibung nicht gekürzt: ' + r.descLen);
     assert(r.video === '' && r.weight === null, 'Unsichere Werte durchgelassen');
     assert(!r.json.includes('GEHEIM'), 'Private Angaben in der Zeile');
