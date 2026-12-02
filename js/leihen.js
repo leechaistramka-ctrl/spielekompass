@@ -16,7 +16,7 @@ import {
   playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames, videoSearchUrl,
 } from './components/game-data.js';
 import { readShareLink, karteiFromData, encodeAnfrage, anfrageLink, anfrageText, kontaktArt, telDigits } from './components/verleih.js';
-import { parseShortHash, loadShort } from './components/verleih-github.js';
+import { parseShortHash, loadShort, loadCover } from './components/verleih-github.js';
 
 const ME_KEY = 'leeway-spielekompass-gast';
 const $view = document.getElementById('view');
@@ -39,6 +39,7 @@ const foldLabel = () => {
 // Ausleihkorb: gemerkte Spiele, je Kartei auf dem Gerät des Gastes (nur Kennungen).
 const KORB_KEY = 'leeway-spielekompass-gast-korb';
 let korbId = '';
+let shortLink = null; // geöffneter kurzer Link (für die verschlüsselten Cover)
 let korb = [];
 const loadKorb = () => {
   try { const all = JSON.parse(localStorage.getItem(KORB_KEY) || '{}'); return Array.isArray(all[korbId]) ? all[korbId] : []; } catch { return []; }
@@ -90,7 +91,8 @@ function coverOf(g, cls = '') {
   // Bild direkt von BoardGameGeek; lädt erst, wenn die Karte in Sichtweite kommt. Ohne Bild: Anfangsbuchstaben.
   return `<div class="cover ${cls}">
     <span class="cover-initials" aria-hidden="true">${esc(String(g.title || '?').replace(/^(die|der|das|the)\s+/i, '').slice(0, 2).toUpperCase())}</span>
-    ${g.image ? `<img alt="" src="${esc(g.image)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-remote>` : ''}
+    ${g.cover && shortLink ? `<img alt="" decoding="async" data-remote data-cover="${esc(g.cover)}">`
+    : g.image ? `<img alt="" src="${esc(g.image)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-remote>` : ''}
   </div>`;
 }
 
@@ -174,6 +176,25 @@ function resultsHTML() {
 /** Server, von denen Bilder kommen (für den Hinweis unten). */
 const imageHosts = () => [...new Set(games.map((g) => { try { return g.image ? new URL(g.image).hostname.replace(/^cf\.geekdo-images\.com$/, 'BoardGameGeek (USA)') : ''; } catch { return ''; } }).filter(Boolean))].slice(0, 6);
 
+/** Datenschutz-Hinweis unten: in einfachen Worten, was beim Öffnen dieser Seite passiert. */
+function privacyHTML() {
+  const hosts = imageHosts();
+  const covers = games.some((g) => g.cover);
+  const von = kartei.quelle === 'website' ? 'von dieser Website' : 'aus einem GitHub-Repo (GitHub Inc., USA)';
+  const points = [
+    'Diese Seite setzt keine Cookies, zählt keine Besuche und hat keine Werbung oder Tracker.',
+    kartei.kurz
+      ? `Die Spieleliste${covers ? ' und die Cover' : ''} kommen verschlüsselt ${esc(von)}. Lesbar werden sie erst hier in deinem Browser, mit dem Schlüssel aus dem Link. ${kartei.quelle === 'website' ? 'Der Webhoster' : 'GitHub'} sieht dabei nur unlesbare Daten, dazu wie bei jedem Seitenaufruf deine IP-Adresse und Browserangaben.`
+      : 'Die Spieleliste steckt im Link selbst und wird von keinem Server geladen.',
+    hosts.length
+      ? `Einige Titelbilder lädt dein Browser direkt von ${esc(hosts.join(', '))}. Dabei sehen diese deine IP-Adresse und Browserangaben, aber nicht, von welcher Seite du kommst.`
+      : 'An BoardGameGeek, Verlage oder andere Seiten geht beim Ansehen nichts.',
+    'Erklärvideos, die YouTube-Suche und die Quellen sind nur Links: Erst wenn du einen antippst, öffnet sich die andere Seite (z. B. YouTube von Google Ireland Limited), und deren Datenschutzregeln gelten.',
+    'Deinen Ausleihkorb merkt sich nur dieser Browser. Eine Anfrage verschickst du selbst als Nachricht; sie geht über keinen Server von uns.',
+  ];
+  return `<section class="guest-privacy" aria-label="Datenschutz"><p class="guest-privacy-title">${icon('info')} Datenschutz: Was passiert, wenn du diese Seite öffnest?</p><ul>${points.map((x) => `<li>${x}</li>`).join('')}</ul></section>`;
+}
+
 function render() {
   const frei = games.filter((g) => g.status === 'frei').length;
   $view.innerHTML = `
@@ -193,8 +214,11 @@ function render() {
     </section>
     <div data-results>${resultsHTML()}</div>
     <div data-korb-bar>${korbBarHTML()}</div>
-    <p class="small muted guest-foot">Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.
-      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${imageHosts().length ? `Die Titelbilder lädt dein Browser direkt von ${esc(imageHosts().join(', '))}; dabei werden deine IP-Adresse und Browserangaben übertragen, aber nicht, von welcher Seite du kommst.` : 'Sie überträgt nichts.'}${kartei.kurz ? ` Die Kartei kommt verschlüsselt ${kartei.quelle === 'github' ? 'aus einem GitHub-Repo (GitHub Inc., USA)' : 'von dieser Website'} und wird erst in deinem Browser mit dem Schlüssel aus dem Link lesbar.` : ''}</p>`;
+    <div class="small muted guest-foot">
+      <p>Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.</p>
+      ${privacyHTML()}
+      <p>Ein Werkzeug von LEEWAY Studio.</p>
+    </div>`;
 }
 
 const refresh = () => {
@@ -496,6 +520,7 @@ async function start() {
       quelle = res.quelle;
     } else kartei = await readShareLink(location.hash);
     kartei.kurz = !!short;
+    shortLink = short;
     korbId = short ? short.id : `lang-${kartei.stand}-${kartei.titel}`;
     kartei.quelle = quelle;
   } catch (err) {
@@ -509,6 +534,39 @@ async function start() {
   syncKorb();
   document.documentElement.classList.add('is-ready');
 }
+
+// ---------------------------------------------------------------- Verschlüsselte Cover (kurzer Link)
+// Erst laden, wenn das Bild in Sichtweite kommt; je Cover nur einmal, höchstens 4 gleichzeitig.
+const coverCache = new Map();
+const coverQueue = [];
+let coverActive = 0;
+function coverFor(name) {
+  if (!coverCache.has(name)) {
+    coverCache.set(name, new Promise((resolve) => { coverQueue.push({ name, resolve }); pumpCovers(); }));
+  }
+  return coverCache.get(name);
+}
+function pumpCovers() {
+  while (coverActive < 4 && coverQueue.length) {
+    const { name, resolve } = coverQueue.shift();
+    coverActive += 1;
+    loadCover(shortLink, name).then(resolve, () => resolve('')).finally(() => { coverActive -= 1; pumpCovers(); });
+  }
+}
+async function showCover(img) {
+  const url = await coverFor(img.dataset.cover);
+  if (!img.isConnected) return;
+  if (url) img.src = url; else img.remove();
+}
+const coverSeen = 'IntersectionObserver' in window ? new IntersectionObserver((list) => {
+  for (const e of list) if (e.isIntersecting) { coverSeen.unobserve(e.target); showCover(e.target); }
+}, { rootMargin: '300px' }) : null;
+function watchCovers(root) {
+  root.querySelectorAll?.('img[data-cover]:not([src])').forEach((img) => { if (coverSeen) coverSeen.observe(img); else showCover(img); });
+}
+new MutationObserver((muts) => {
+  for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches('img[data-cover]')) watchCovers(n.parentNode); else watchCovers(n); }
+}).observe(document.body, { childList: true, subtree: true });
 
 // Geladene Bilder einblenden; fehlgeschlagene entfernen, dann bleiben die Anfangsbuchstaben.
 document.addEventListener('load', (e) => {

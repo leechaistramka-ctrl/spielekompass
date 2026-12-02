@@ -1,5 +1,15 @@
 # Änderungsprotokoll
 
+## 1.15.0 – 02.12.2026
+**Cover für Gäste aus deinem eigenen Repo, verschlüsselt.**
+
+- „Link aktualisieren“ lädt jetzt auch die Cover hoch: Bilder aus dem Web (meist BoardGameGeek) werden auf 400 Pixel verkleinert, mit dem Schlüssel aus dem Link verschlüsselt und zusammen mit der Kartei in einem Schritt in dein Repo gelegt. Nur neue Cover werden hochgeladen
+- Deine eigenen Fotos werden nie hochgeladen
+- Gäste laden die Cover nur noch aus deinem Repo. An BoardGameGeek, Verlage oder andere Seiten geht beim Ansehen nichts mehr. Cover laden erst, wenn sie ins Bild scrollen
+- Lässt eine Bildquelle das Kopieren nicht zu, fehlt dort das Cover (Gäste sehen die Anfangsbuchstaben); die App sagt nach dem Aktualisieren, wie viele das sind
+- Neuer, verständlicher Datenschutz-Hinweis unten auf der Gäste-Seite: was beim Öffnen passiert, was GitHub sieht, was erst beim Antippen von Videos und Quellen passiert
+- Datenschutzerklärung ergänzt
+
 ## 1.14.2 – 02.12.2026
 **Gäste sehen sofort den neuen Stand, fehlende Beschreibungen lassen sich ergänzen.**
 

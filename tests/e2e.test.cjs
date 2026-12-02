@@ -35,11 +35,16 @@ function assert(cond, msg) {
 const VERLEIH_FILES = new Set();
 process.on('exit', () => {
   for (const f of VERLEIH_FILES) { try { fs.unlinkSync(f); } catch { /* schon weg */ } }
+  // Leere Cover-Ordner der Tests wieder entfernen (echte Dateien unter verleih/ bleiben unangetastet).
+  for (const f of VERLEIH_FILES) { try { fs.rmdirSync(path.dirname(f)); } catch { /* nicht leer oder verleih/ selbst */ } }
   try { fs.rmdirSync(path.join(__dirname, '..', 'verleih')); } catch { /* nicht leer oder nicht da */ }
 });
 
 async function mockGithub(ctx) {
-  const state = { files: new Map(), puts: [], auth: [] };
+  const state = { files: new Map(), commits: [], auth: [], head: 1 };
+  const trees = new Map();
+  const commits = new Map();
+  const real = new Map();
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-github-api-version', 'access-control-allow-methods': 'GET, PUT', 'content-type': 'application/json' };
   await ctx.route('https://api.github.com/**', async (route) => {
     const req = route.request();
@@ -49,14 +54,38 @@ async function mockGithub(ctx) {
     const json = (status, body) => route.fulfill({ status, headers: cors, body: JSON.stringify(body) });
     if (url.pathname === '/user/repos') return json(200, [{ name: 'anderes', full_name: 'test/anderes', permissions: { push: false } }, { name: 'spielekompass', full_name: 'test/spielekompass', permissions: { push: true } }]);
     if (url.pathname === '/repos/test/spielekompass') return json(200, { full_name: 'test/spielekompass', default_branch: 'main', permissions: { push: true } });
-    const m = /^\/repos\/test\/spielekompass\/contents\/(.+)$/.exec(url.pathname);
-    if (m && req.method() === 'GET') return state.files.has(m[1]) ? json(200, { sha: 'sha-' + m[1] }) : json(404, { message: 'Not Found' });
-    if (m && req.method() === 'PUT') {
+    const repo = '/repos/test/spielekompass';
+    const m = new RegExp('^' + repo + '/contents/(.+)$').exec(url.pathname);
+    if (m && req.method() === 'GET') {
+      if (state.files.has(m[1])) return json(200, { sha: 'sha-' + m[1] });
+      const inDir = [...real.keys()].filter((k) => k.startsWith(m[1] + '/')).map((k) => ({ name: k.slice(m[1].length + 1), type: 'file' }));
+      return inDir.length ? json(200, inDir) : json(404, { message: 'Not Found' });
+    }
+    // Git-Daten-Schnittstelle: Bäume und Commits im Speicher, beim Verschieben des Zweigs landen die Dateien wirklich im Repo.
+    if (url.pathname === repo + '/git/ref/heads/main') return json(200, { object: { sha: 'commit-' + state.head } });
+    if (url.pathname.startsWith(repo + '/git/commits/') && req.method() === 'GET') return json(200, { sha: 'commit-' + state.head, tree: { sha: 'tree-' + state.head } });
+    if (url.pathname === repo + '/git/trees' && req.method() === 'POST') {
       const body = JSON.parse(req.postData());
-      if (state.files.has(m[1]) && body.sha !== 'sha-' + m[1]) return json(422, { message: '"sha" wasn\'t supplied.' });
-      state.puts.push({ path: m[1], ...body });
-      state.files.set(m[1], Buffer.from(body.content, 'base64').toString('utf8'));
-      return json(200, { content: { path: m[1], sha: 'sha-' + m[1] } });
+      const id = 'neu-' + (trees.size + 1);
+      trees.set(id, body);
+      return json(201, { sha: id });
+    }
+    if (url.pathname === repo + '/git/commits' && req.method() === 'POST') {
+      const body = JSON.parse(req.postData());
+      const id = 'neucommit-' + (commits.size + 1);
+      commits.set(id, body);
+      return json(201, { sha: id });
+    }
+    if (url.pathname === repo + '/git/refs/heads/main' && req.method() === 'PATCH') {
+      const body = JSON.parse(req.postData());
+      const commit = commits.get(body.sha);
+      if (!commit || commit.parents[0] !== 'commit-' + state.head) return json(422, { message: 'Update is not a fast forward' });
+      const entries = [];
+      for (let t = commit.tree; trees.has(t); t = trees.get(t).base_tree) entries.unshift(...trees.get(t).tree);
+      for (const e of entries) state.files.set(e.path, e.content);
+      state.commits.push({ message: commit.message, paths: entries.map((e) => e.path) });
+      state.head += 1;
+      return json(200, { object: { sha: body.sha } });
     }
     return json(404, { message: 'Not Found' });
   });
@@ -70,7 +99,6 @@ async function mockGithub(ctx) {
   });
   // Die „Website“ ist der Test-Server: Hochgeladenes landet wirklich unter verleih/ (Playwright-Routen greifen
   // nicht, sobald ein Service Worker die Seite steuert). Am Ende des Laufs wird es wieder gelöscht.
-  const real = new Map();
   state.files = {
     has: (k) => real.has(k),
     get: (k) => real.get(k),
@@ -1482,7 +1510,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.waitForSelector('[data-verleih-link]');
     const url = await p.inputValue('[data-verleih-link]');
     assert(/\/leihen\.html#k\.[\w-]+\.[\w-]+\.[\w-]+$/.test(url) && url.length < 200, 'Kein kurzer Link: ' + url);
-    assert(gh.puts.length === 1 && /^verleih\/[\w-]+\.txt$/.test(gh.puts[0].path) && gh.puts[0].branch === 'main', 'Upload falsch: ' + JSON.stringify(gh.puts.map((x) => x.path)));
+    assert(gh.commits.length === 1 && gh.commits[0].paths.length === 1 && /^verleih\/[\w-]+\.txt$/.test(gh.commits[0].paths[0]), 'Upload falsch: ' + JSON.stringify(gh.commits));
     const stored = [...gh.files.values()][0];
     assert(stored.startsWith('SK1.') && !/GEHEIM|Pandemie|Anna|0171/.test(stored), 'Datei bei GitHub ist nicht verschlüsselt');
     assert(!url.includes(token) && gh.auth.every((a) => a === 'Bearer ' + token), 'Schlüssel falsch verwendet');
@@ -1491,8 +1519,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(!backup.includes('github_pat_'), 'GitHub-Schlüssel steht in der Sicherung');
     // Aktualisieren: gleicher Link, Datei wird überschrieben (mit sha).
     await p.click('[data-g-form="verleih"] [type="submit"]');
-    for (let i = 0; i < 50 && gh.puts.length < 2; i++) await p.waitForTimeout(100);
-    assert(gh.puts.length === 2 && gh.puts[1].sha && gh.puts[1].path === gh.puts[0].path, 'Aktualisieren überschreibt nicht dieselbe Datei');
+    for (let i = 0; i < 50 && gh.commits.length < 2; i++) await p.waitForTimeout(100);
+    assert(gh.commits.length === 2 && gh.commits[1].paths[0] === gh.commits[0].paths[0], 'Aktualisieren überschreibt nicht dieselbe Datei');
     await p.waitForSelector('[data-verleih-link]');
     assert((await p.inputValue('[data-verleih-link]')) === url, 'Link hat sich beim Aktualisieren geändert');
 
@@ -1515,7 +1543,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(texts.includes('DIXIT-TEXT') && texts.includes('Fördert Fantasie') && !texts.includes('ÜBERSCHREIBT-NICHT'), 'Beschreibungen falsch übernommen: ' + texts);
     await p.waitForSelector('[data-verleih-notext]', { state: 'detached' });
     await p.click('[data-g-form="verleih"] [type="submit"]');
-    for (let i = 0; i < 50 && gh.puts.length < 3; i++) await p.waitForTimeout(100);
+    for (let i = 0; i < 50 && gh.commits.length < 3; i++) await p.waitForTimeout(100);
     fs.writeFileSync(path.join(__dirname, '..', 'verleih', linkId + '.txt'), stale);
 
     const g = await c.newPage();
@@ -1693,8 +1721,11 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization', 'content-type': 'text/xml' }, body });
     });
     const imgs = [];
-    await c.route('https://cf.geekdo-images.com/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }); });
-    await c.route('https://verlag.example/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }); });
+    const imgHead = { 'content-type': 'image/png', 'access-control-allow-origin': '*' };
+    await c.route('https://cf.geekdo-images.com/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: imgHead, body: png }); });
+    await c.route('https://verlag.example/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: imgHead, body: png }); });
+    // Bildserver liefert nicht (z. B. Bild gelöscht oder Kopieren nicht erlaubt): Cover fehlt bei Gästen, der Rest klappt.
+    await c.route('https://gesperrt.example/**', (route) => route.fulfill({ status: 404, body: 'weg' }));
     await p.evaluate(async () => {
       localStorage.setItem('leeway-spielekompass-bgg', 'testtoken1234567890abcd');
       const s = window.__leeway.store;
@@ -1702,8 +1733,11 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await s.create('games', { title: 'Ohne Bild', bggId: 22, recognition: { status: 'done' } });
       await s.create('games', { title: 'Verlagsbild', bggImage: 'https://verlag.example/azul.jpg', recognition: { status: 'done' } });
       await s.create('games', { title: 'Unsicher', bggImage: 'http://unsicher.example/a.jpg', recognition: { status: 'done' } });
+      await s.create('games', { title: 'Gesperrt', bggImage: 'https://gesperrt.example/b.jpg', recognition: { status: 'done' } });
+      // Eigenes Foto (ohne Web-Adresse) wird nie hochgeladen.
+      await s.create('games', { title: 'Eigenes Foto', cover: true, coverAt: '2026-01-01', recognition: { status: 'done' } });
     });
-    await mockGithub(c);
+    const gh = await mockGithub(c);
     await p.evaluate(() => localStorage.setItem('leeway-spielekompass-github', JSON.stringify({ token: 'github_pat_test', repo: 'test/spielekompass', branch: 'main' })));
     await p.goto(BASE + '#/settings');
     await p.reload();
@@ -1713,23 +1747,38 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(bggCalls.length === 1 && bggCalls[0].includes('id=22'), 'Nur das fehlende Bild sollte geholt werden: ' + bggCalls.join(' | '));
     const stored = await p.evaluate(() => window.__leeway.store.list('games').find((g) => g.title === 'Ohne Bild').bggImage);
     assert(stored.includes('__thumb'), 'Vorschaubild nicht gemerkt: ' + stored);
+    // Cover: drei Bilder verkleinert und verschlüsselt im selben Commit wie die Kartei, gesperrtes und eigenes Foto nicht.
+    const covers = gh.commits[0].paths.filter((x) => /^verleih\/[\w-]+\/[\w-]{16}\.txt$/.test(x));
+    assert(gh.commits.length === 1 && covers.length === 3, 'Cover falsch hochgeladen: ' + JSON.stringify(gh.commits));
+    assert(covers.every((x) => gh.files.get(x).startsWith('SK1B.')), 'Cover nicht verschlüsselt');
+    // Noch einmal aktualisieren: vorhandene Cover werden nicht erneut hochgeladen.
+    await p.click('[data-g-form="verleih"] [type="submit"]');
+    for (let i = 0; i < 50 && gh.commits.length < 2; i++) await p.waitForTimeout(100);
+    assert(gh.commits.length === 2 && gh.commits[1].paths.length === 1, 'Cover doppelt hochgeladen: ' + JSON.stringify(gh.commits[1]));
+    await p.waitForSelector('[data-verleih-link]');
 
+    imgs.length = 0;
     const g = await c.newPage();
     await g.goto(url);
     await g.waitForSelector('.guest-card');
     await g.waitForFunction(() => document.querySelectorAll('.guest-card .cover.has-image').length === 3);
     const srcs = await g.$$eval('.guest-card img', (els) => els.map((e) => e.getAttribute('src')));
-    assert(srcs.length === 3 && srcs.filter((x) => x.startsWith('https://cf.geekdo-images.com/')).length === 2 && srcs.includes('https://verlag.example/azul.jpg'), 'Bilder falsch: ' + srcs.join(' | '));
-    assert(!imgs.some((u) => u.includes('unsicher')), 'Bild ohne https geladen');
+    assert(srcs.length === 3 && srcs.every((x) => x.startsWith('blob:')), 'Cover kommen nicht aus dem Repo: ' + srcs.join(' | '));
+    assert(imgs.length === 0, 'Gast lädt Bilder von fremden Seiten: ' + imgs.join(' | '));
     const foot = await g.textContent('.guest-foot');
-    assert(foot.includes('BoardGameGeek') && foot.includes('verlag.example'), 'Hinweis auf Bildquellen fehlt: ' + foot);
+    assert(foot.includes('verschlüsselt') && foot.includes('GitHub') && foot.includes('An BoardGameGeek, Verlage oder andere Seiten geht beim Ansehen nichts') && foot.includes('YouTube'), 'Datenschutz-Hinweis unvollständig: ' + foot);
+    // Detailansicht zeigt das Cover ebenfalls aus dem Repo.
+    await g.click('.guest-card:has-text("Mit Bild")');
+    await g.waitForFunction(() => document.querySelector('dialog[open] .cover.has-image img')?.src.startsWith('blob:'));
     // Manipulierte Bildangaben im Link führen nicht zu fremden Servern.
     const bad = await g.evaluate(async () => {
       const m = await import('./js/components/verleih.js');
       return ['../x', '//boese.example/a.jpg', 'a"onerror="x', 'http://boese.example/a.jpg', 'javascript:alert(1)', 'https://user:pw@boese.example/a.jpg', 'https://boese.example/a b.jpg'].map(m.imageUrl);
     });
     assert(bad.every((x) => x === ''), 'Manipulierte Bildadresse durchgelassen: ' + bad.join(' | '));
-    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    // Erwartet: 404 für das gesperrte Bild und für die noch leere Cover-Liste beim ersten Hochladen.
+    const echte = p.errors.filter((e) => !/Failed to load resource: the server responded with a status of 404/.test(e));
+    assert(echte.length === 0 && p.errors.length <= 3, 'Konsolenfehler: ' + p.errors.join(' | '));
     await c.close();
   });
 
