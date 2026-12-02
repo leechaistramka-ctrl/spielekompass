@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 1.15.2 – 02.12.2026
+- Die Cover-Meldung zählt jetzt Spiele statt Bilder („Cover für 69 von 70 Spielen bereit“) und nennt die Spiele ohne Cover mit Grund: nur eigenes Foto (wird nie hochgeladen) oder noch kein Bild aus dem Web
+- Der Hinweis „… noch kein Bild aus dem Web“ nennt die betroffenen Spiele
+
 ## 1.15.1 – 02.12.2026
 **Cover kommen jetzt wirklich an: GitHub holt sie selbst.**
 

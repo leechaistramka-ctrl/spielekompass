@@ -329,6 +329,20 @@ function liveHTML() {
 // Stand der Cover (GitHub holt sie, wenn der Browser sie nicht kopieren darf). null = noch unbekannt.
 let coverState = null;
 let coverTimer = null;
+// Spiele ohne Bild aus dem Web (für die Meldung „Cover für X von Y Spielen“), gesetzt beim Zeichnen des Blocks.
+let coverGames = { all: 0, without: [] };
+const titleList = (titles, max = 5) => titles.slice(0, max).map((t) => `„${t}“`).join(', ') + (titles.length > max ? ` und ${titles.length - max} weitere` : '');
+/** Zusatz: welche Spiele kein Cover haben und warum (eigene Fotos werden nie hochgeladen). */
+function withoutCoverHTML() {
+  const w = coverGames.without;
+  if (!w.length) return '';
+  const own = w.filter((x) => x.own).map((x) => x.title);
+  const none = w.filter((x) => !x.own).map((x) => x.title);
+  return `<p class="small muted" data-cover-ohne>Ohne Cover für Gäste: ${[
+    own.length ? `${esc(titleList(own))} (nur eigenes Foto, das bleibt auf deinem Gerät)` : '',
+    none.length ? `${esc(titleList(none))} (noch kein Bild aus dem Web)` : '',
+  ].filter(Boolean).join('; ')}. Gäste sehen dort die Anfangsbuchstaben.</p>`;
+}
 const SECRET_NAME = 'VERLEIH_SCHLUESSEL';
 
 function coverStateHTML() {
@@ -346,7 +360,8 @@ function coverStateHTML() {
       <li>„Add secret“ tippen. Danach hier noch einmal „Link aktualisieren“.</li>
     </ol></details>`;
   if (current && st.stand === 'fertig') {
-    return `<p class="small live-state ${st.fertig >= st.alle ? 'is-on' : ''}">${icon(st.fertig >= st.alle ? 'check' : 'info')} Cover: ${esc(String(st.fertig))} von ${esc(String(st.alle))} bereit${st.fehlt ? ` · ${esc(plural(st.fehlt, 'Bild ließ', 'Bilder ließen'))} sich nicht laden` : ''}.</p>${setup(false)}`;
+    const mit = Math.max(0, coverGames.all - coverGames.without.length - (st.fehlt || 0));
+    return `<p class="small live-state ${mit >= coverGames.all ? 'is-on' : ''}">${icon(mit >= coverGames.all ? 'check' : 'info')} Cover für ${esc(String(mit))} von ${esc(plural(coverGames.all, 'Spiel', 'Spielen'))} bereit${st.fehlt ? ` · ${esc(plural(st.fehlt, 'Bild ließ', 'Bilder ließen'))} sich bei der Quelle nicht laden` : ''}.</p>${withoutCoverHTML()}${setup(false)}`;
   }
   if (current && (st.stand === 'kein-schluessel' || st.stand === 'schluessel-falsch')) {
     return `<p class="small live-state">${icon('info')} <strong>${st.stand === 'kein-schluessel' ? 'Cover fehlen noch: Bitte einmal den Schlüssel bei GitHub hinterlegen.' : 'Cover fehlen noch: Der Schlüssel bei GitHub passt nicht zu deinem Link. Bitte das Geheimnis neu anlegen.'}</strong></p>${setup(true)}`;
@@ -354,7 +369,7 @@ function coverStateHTML() {
   if (g.coversPending) {
     return `<p class="small live-state"><span class="spinner" aria-hidden="true"></span> GitHub holt gerade ${esc(plural(g.coversPending, 'Cover', 'Cover'))}. Das dauert meist 1 bis 3 Minuten.</p>${setup(!st)}`;
   }
-  return `<p class="small live-state is-on">${icon('check')} Alle Cover sind bereit.</p>`;
+  return `<p class="small live-state is-on">${icon('check')} Alle Cover aus dem Web sind bereit.</p>${withoutCoverHTML()}`;
 }
 function showCoverState() {
   const el = document.querySelector('#verbindung-verleih [data-cover-state]');
@@ -402,14 +417,16 @@ function verleihPanelHTML(store) {
   const gh = getGithub();
   const connected = hasGithub();
   const n = shareableGames(store).length;
-  const noImg = shareableGames(store).filter((g) => !imagePath(g)).length;
+  const noImgGames = shareableGames(store).filter((g) => !imagePath(g));
+  const noImg = noImgGames.length;
+  coverGames = { all: n, without: noImgGames.map((g) => ({ title: g.title, own: !!g.cover })) };
   const noText = shareableGames(store).filter((g) => !String(g.description || '').trim()).length;
   const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
     <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen, Erklärvideo und Quellen, dazu das Cover (verkleinert und verschlüsselt in deinem Repo, nie deine eigenen Fotos) und ob das Spiel frei ist.
       Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
-    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
+    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild aus dem Web:</strong> ${esc(titleList(noImgGames.map((g) => g.title)))}. <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
     ${noText ? `<p class="small" data-verleih-notext><strong>${esc(plural(noText, 'Spiel hat', 'Spiele haben'))} noch keine Beschreibung.</strong> <span class="muted">Gäste sehen dort nur die Eckdaten. Claude ergänzt, worum es geht und wofür es sich pädagogisch eignet, ohne Zusatzkosten.</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-texte">${icon('sparkle')}<span>Beschreibungen über Claude ergänzen</span></button></div>` : ''}
