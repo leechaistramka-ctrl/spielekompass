@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.10.0 – 02.12.2026
+**Bilder ohne BoardGameGeek-Schlüssel.**
+
+- Claude sucht die Schachtelbilder jetzt selbst im Web, am liebsten auf BoardGameGeek, sonst bei Verlag, Wikimedia oder Händlern. Das gilt für Fotos, Regalfotos und die automatische Erkennung
+- Neu im Block „Verleih-Link“: „N Spiele haben noch kein Bild“ mit dem Knopf **Bilder über Claude ergänzen**. Ein Text-Auftrag an deine Claude-App für bis zu 20 Spiele, ohne Fotos und ohne Zusatzkosten. Die Bilder erscheinen im Verleih-Link und als Titelbild bei Spielen ohne eigenes Foto
+- Bildadressen werden nur über https übernommen. Die Gast-Seite nennt unten, von welchen Seiten die Bilder kommen
+- Der BoardGameGeek-Schlüssel bleibt eine Möglichkeit, ist aber für Bilder nicht mehr nötig
+
 ## 1.9.2 – 01.12.2026
 - Einstellungen → Speicher & Installation: „Neueste Version laden“ holt die aktuelle Fassung, falls das Gerät noch eine ältere zeigt. Spiele und Fotos bleiben erhalten
 

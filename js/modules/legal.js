@@ -119,19 +119,20 @@ export const datenschutz = {
           der Spieltitel bzw. die Nummer des Spiels bei BoardGameGeek, der Schlüssel und technisch bedingt deine IP-Adresse, aber keine Fotos. Es gelten die
           Bedingungen und Datenschutzhinweise von BoardGameGeek; es handelt sich um eine Übermittlung in ein Drittland. Der Schlüssel bleibt im Speicher deines
           Geräts und ist nicht Teil von Sicherungsdateien.</p>
-          <p><strong>Titelbilder von BoardGameGeek:</strong> Hat ein Spiel kein eigenes Foto (z. B. wenn es über ein Regalfoto erfasst wurde), lädt die Anwendung
-          das Titelbild des Spiels vom Bildserver von BoardGameGeek (cf.geekdo-images.com) direkt auf dein Gerät. Dabei wird technisch bedingt deine IP-Adresse
-          übertragen, aber keine Angaben aus deiner Kartei und keine Herkunftsadresse (Referrer). Es gelten die Datenschutzhinweise von BoardGameGeek
-          (Übermittlung in ein Drittland). Das geschieht nur, wenn die Bildadresse aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek stammt.</p>
+          <p><strong>Titelbilder aus dem Web:</strong> Hat ein Spiel kein eigenes Foto (z. B. wenn es über ein Regalfoto erfasst wurde), lädt die Anwendung
+          ein Schachtelbild direkt auf dein Gerät, meist vom Bildserver von BoardGameGeek (cf.geekdo-images.com), sonst von der Webseite, die Claude dafür gefunden hat
+          (z. B. Verlag oder Wikimedia Commons). Dabei wird technisch bedingt deine IP-Adresse übertragen, aber keine Angaben aus deiner Kartei und keine Herkunftsadresse
+          (Referrer). Es gelten die Datenschutzhinweise der jeweiligen Seite; bei BoardGameGeek handelt es sich um eine Übermittlung in ein Drittland. Das geschieht nur,
+          wenn die Bildadresse aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek stammt, und nur über https.</p>
 
           <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link enthält eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
-          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, die Adresse des Titelbilds bei BoardGameGeek sowie die Überschrift und den Kontakt, die du dafür einträgst.
+          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, die Adresse eines Schachtelbilds aus dem Web (meist von BoardGameGeek) sowie die Überschrift und den Kontakt, die du dafür einträgst.
           Deine eigenen Fotos, Notizen, Labels und Namen sind nicht enthalten. Hast du BoardGameGeek verbunden, fragt die App beim Erzeugen fehlende Bildadressen dort ab
           (übertragen werden nur die Nummern der Spiele bei BoardGameGeek, siehe oben). Diese Angaben stehen im Teil hinter „#“, den der Browser nicht an den Webhoster überträgt; es gibt keinen Server, auf dem sie liegen.
           Wer den Link hat, kann sie lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
           <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
           auf dem eigenen Gerät (für die nächste Anfrage) und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
-          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Die Titelbilder lädt der Browser der Person, die den Link öffnet, direkt von
+          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Die Bilder lädt der Browser der Person, die den Link öffnet, direkt von der jeweiligen Webseite, meist von
           BoardGameGeek (BoardGameGeek, LLC, USA); dabei werden technisch bedingt ihre IP-Adresse und Browserangaben übertragen, aber keine Herkunftsseite. Die Seite weist unten darauf hin. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
 
           <h2>3. Hosting</h2>

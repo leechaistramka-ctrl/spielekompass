@@ -120,6 +120,9 @@ function resultsHTML() {
   return `${head}<div class="game-grid">${list.map(cardHTML).join('')}</div>`;
 }
 
+/** Server, von denen Bilder kommen (für den Hinweis unten). */
+const imageHosts = () => [...new Set(games.map((g) => { try { return g.image ? new URL(g.image).hostname.replace(/^cf\.geekdo-images\.com$/, 'BoardGameGeek (USA)') : ''; } catch { return ''; } }).filter(Boolean))].slice(0, 6);
+
 function render() {
   const frei = games.filter((g) => g.status === 'frei').length;
   $view.innerHTML = `
@@ -136,7 +139,7 @@ function render() {
     </section>
     <div data-results>${resultsHTML()}</div>
     <p class="small muted guest-foot">Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.
-      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${games.some((g) => g.image) ? 'Die Titelbilder lädt dein Browser direkt von BoardGameGeek (USA); dabei wird deine IP-Adresse übertragen.' : 'Sie überträgt nichts.'}</p>`;
+      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${imageHosts().length ? `Die Titelbilder lädt dein Browser direkt von ${esc(imageHosts().join(', '))}; dabei werden deine IP-Adresse und Browserangaben übertragen, aber nicht, von welcher Seite du kommst.` : 'Sie überträgt nichts.'}</p>`;
 }
 
 const refresh = () => {

@@ -280,6 +280,9 @@ export const ANSWER_MARK_OLD = 'spielothek-antwort';
 const DURATION_RULE = 'wie lange eine Partie mit 4 Personen, die die Regeln schon kennen, in Wirklichkeit dauert, in Minuten, mit Auf- und Abbau. Nicht die Angabe der Schachtel, sondern was Spielende berichten (BoardGameGeek: geloggte Partien, Foren, Rezensionen). Bei Spielen mit Fällen, Szenarien oder Kapiteln: ein ganzer Fall bzw. ein Szenario';
 const EXPLAIN_RULE = 'wie viele Minuten das Erklären der Regeln für Neue etwa dauert';
 
+/** Bildadresse ohne API: Claude liest sie von der Seite des Spiels bei BoardGameGeek ab (og:image). */
+const IMAGE_RULE = 'direkte Adresse eines Bildes der Schachtel-Vorderseite, per Websuche bzw. Öffnen der Seite gefunden. Am liebsten von BoardGameGeek: Seite des Spiels öffnen (https://boardgamegeek.com/boardgame/<bgg_id>) und die Bildadresse aus der Vorschau der Seite nehmen (Meta-Angabe og:image, beginnt mit https://cf.geekdo-images.com/). Sonst ein Schachtelbild von einer frei zugänglichen Seite (Verlag, Wikipedia/Wikimedia Commons, Händler). Nur https, die Adresse des Bildes selbst (keine Seite), nur eine Adresse, die du wirklich gelesen hast, nichts zusammensetzen; sonst weglassen';
+
 const VOCAB = () => `- kategorie: genau einer dieser Werte: ${CATEGORIES.map((c) => `${c.id} (${c.label})`).join(', ')}
 - mechaniken: die prägenden, höchstens 5, nur aus dieser Liste: ${MECHANICS.map((m) => m.id).join(', ')}
 - kompetenzen: die pädagogisch wichtigsten, die das Spiel fördert, höchstens 6, nur aus dieser Liste: ${COMPETENCES.map((c) => c.id).join(', ')}
@@ -291,12 +294,13 @@ const VOCAB = () => `- kategorie: genau einer dieser Werte: ${CATEGORIES.map((c)
 - erklaervideo_kanal: Name des Kanals (optional)
 - dauer_realistisch: ${DURATION_RULE}
 - erklaeren: ${EXPLAIN_RULE}
+- bild_url: ${IMAGE_RULE}
 - erweiterungen: alle bisher offiziell veröffentlichten Erweiterungen des Spiels (keine Fan-Erweiterungen, keine eigenständigen Nachfolger), je mit deutschem Namen, falls es eine deutsche Ausgabe gibt, BoardGameGeek-Nummer und Jahr. Gibt es keine, eine leere Liste`;
 
 const ANSWER_ITEM = `{"kennung": "…", "titel": "…", "verlag": "…", "jahr": 2015,
    "spieler_min": 2, "spieler_max": 8, "spieler_ideal": "4-6",
    "dauer_min": 15, "dauer_max": 30, "dauer_realistisch": 40, "erklaeren": 10, "alter_ab": 10, "komplexitaet": 1.8,
-   "bgg_id": 178900, "bgg_url": "https://boardgamegeek.com/boardgame/178900",
+   "bgg_id": 178900, "bgg_url": "https://boardgamegeek.com/boardgame/178900", "bild_url": "https://cf.geekdo-images.com/…",
    "kategorie": "familie", "mechaniken": ["party"], "kompetenzen": ["kommunikation"],
    "schlagworte": [], "beschreibung": "…", "paedagogik": "…", "sicherheit": "hoch",
    "erklaervideo": "https://www.youtube.com/watch?v=…", "erklaervideo_kanal": "…",
@@ -407,6 +411,29 @@ export const EXP_BATCH = 15; // so viele Spiele je Sammel-Auftrag (kleiner = Ant
 export const needsExpansions = (g) => isRecognized(g) && !!g.title && g.title !== NEW_TITLE && !g.expansionsAt && !(g.expansions || []).length;
 
 /** Text-Auftrag nur für die Erweiterungen mehrerer Spiele (ohne Fotos, kostet nichts extra). */
+// ---------------------------------------------------------------- Sammel-Auftrag: Bilder
+export const IMG_BATCH = 20; // so viele Spiele je Sammel-Auftrag
+/** Spiele ohne Bildadresse von BoardGameGeek (für den Verleih-Link). */
+export const needsImage = (g) => !g.sample && !!g.title && g.title !== NEW_TITLE && !g.bggImage && !(g.coverSource === 'bgg' && g.coverUrl);
+
+export function imagesPrompt(games) {
+  const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}`).join('\n');
+  return `Ich pflege meine Spielesammlung (Gesellschaftsspiele) und brauche zu jedem dieser ${games.length === 1 ? 'Spiele' : `${games.length} Spiele`} das Titelbild von BoardGameGeek:
+${list}
+
+- bgg_id: Nummer des Spiels bei BoardGameGeek (bei Erweiterungen die des Grundspiels). Steht oben schon eine, nimm diese.
+- bild_url: ${IMAGE_RULE}.
+- Nutze dafür die Websuche bzw. das Öffnen von Webseiten. Jedes Spiel genau einmal, mit seiner Kennung.
+
+Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
+\`\`\`json
+{"${ANSWER_MARK}": 1, "auftrag": "bilder", "spiele": [
+  {"kennung": "…", "bgg_id": 178900, "bild_url": "https://cf.geekdo-images.com/…"}
+]}
+\`\`\`
+Findest du ein Bild nicht, lass das Spiel weg. Erfinde nichts.`;
+}
+
 export function expansionsPrompt(games) {
   const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}`).join('\n');
   return `Ich pflege meine Spielesammlung (Gesellschaftsspiele). Bitte nenne mir zu jedem dieser ${games.length === 1 ? 'Spiele' : `${games.length} Spiele`} alle bisher offiziell veröffentlichten Erweiterungen:
@@ -555,6 +582,8 @@ function itemPatch(it) {
   if (Number.isFinite(weight) && weight >= 1 && weight <= 5) patch.weight = Math.round(weight * 100) / 100;
   const bggId = toInt(it.bgg_id, 1, 99999999);
   if (bggId) { patch.bggId = bggId; patch.bggUrl = `https://boardgamegeek.com/boardgame/${bggId}`; }
+  const img = cleanWebImageUrl(it.bild_url);
+  if (img) patch.bggImage = img;
   const urls = (Array.isArray(it.quellen) ? it.quellen : []).filter((u) => typeof u === 'string' && /^https:\/\/[^\s"<>]+$/.test(u)).slice(0, 8);
   if (urls.length) patch.sources = urls;
   if (Array.isArray(it.erweiterungen)) {
@@ -593,6 +622,7 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
   if (!items.length) throw new Error('In der Antwort sind keine Spiele enthalten.');
   const onlyExpansions = data?.auftrag === 'erweiterungen';
   const onlyDuration = data?.auftrag === 'spielzeit';
+  const onlyImages = data?.auftrag === 'bilder';
   const used = new Set();
   const result = [];
   items.forEach((it, n) => {
@@ -602,6 +632,16 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
     if (!id && !strict && ids[n] && !used.has(ids[n])) id = ids[n];
     if (!id || used.has(id)) return;
     used.add(id);
+    if (onlyImages) {
+      // Sammel-Auftrag: nur Bildadresse (und BGG-Nummer, falls noch keine da ist).
+      const img = cleanWebImageUrl(it.bild_url);
+      if (!img) return;
+      const patch = { bggImage: img };
+      const bgg = toInt(it.bgg_id, 1, 99999999);
+      if (bgg) patch.bggIdFound = bgg;
+      result.push({ id, patch, onlyImage: true });
+      return;
+    }
     if (onlyDuration) {
       // Sammel-Auftrag: nur die realistische Spielzeit, sonst bleibt alles unverändert.
       const patch = readDuration(it);
@@ -641,7 +681,7 @@ So gehst du vor:
 3. Ist eine Schachtel eine Erweiterung (z. B. „Carcassonne – Wirtshäuser und Kathedralen“), nimm stattdessen das Grundspiel auf und nenne die Erweiterung unter "erweiterungen_im_regal". Gibt es keine eigene Schachtel des Grundspiels, nimm es trotzdem auf.
 4. Jedes Grundspiel nur einmal, auch wenn mehrere Schachteln dazugehören.
 5. Kannst du einen Rücken nicht sicher lesen, nimm deinen besten Treffer mit "sicherheit": "niedrig" auf und schreibe unter "gelesen", was du erkennst. Erfinde keine Spiele für unlesbare Rücken, zähle sie nur unter "unlesbar".
-6. bild_url: Adresse des Titelbilds (Schachtel-Vorderseite) des Grundspiels bei BoardGameGeek (cf.geekdo-images.com), nur wenn du sie wirklich kennst; sonst weglassen.
+6. bild_url (vom Grundspiel): ${IMAGE_RULE}.
 
 Ordne jedes Grundspiel ein:
 ${VOCAB()}
@@ -650,8 +690,7 @@ Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text
 \`\`\`json
 {"${ANSWER_MARK}": 1, "auftrag": "regal", "unlesbar": 0, "spiele": [
   ${ANSWER_ITEM.replace('"kennung": "…", ', '').replace('ZUSCHNITT', `,
-   "gelesen": "Text auf dem Schachtelrücken", "erweiterungen_im_regal": [{"name": "…", "bgg_id": 123456}],
-   "bild_url": "https://cf.geekdo-images.com/…"`)}
+   "gelesen": "Text auf dem Schachtelrücken", "erweiterungen_im_regal": [{"name": "…", "bgg_id": 123456}]`)}
 ]}
 \`\`\`
 Unbekannte Werte lässt du weg oder setzt null. Schreibe Sonderzeichen wie & direkt, nicht als HTML (&amp;).`;
@@ -661,6 +700,21 @@ Unbekannte Werte lässt du weg oder setzt null. Schreibe Sonderzeichen wie & dir
 export const isShelfAnswer = (raw) => looksLikeAnswer(raw) && /"auftrag"\s*:\s*"regal"/.test(String(raw));
 
 /** Nur Bildadressen von BoardGameGeek (geekdo-images.com) per https. */
+/**
+ * Bildadresse aus dem Web (für bild_url): https, ohne Zugangsdaten, kein eigener Rechner.
+ * BoardGameGeek ist bevorzugt, andere frei zugängliche Seiten sind erlaubt (ausdrücklich gewünscht).
+ */
+export function cleanWebImageUrl(u) {
+  if (typeof u !== 'string') return '';
+  try {
+    const url = new URL(decodeEntities(u.trim()));
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
+    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.)|\.local$/i.test(url.hostname) || !url.hostname.includes('.')) return '';
+    if (url.href.length > 600 || /[\s"'<>]/.test(url.href)) return '';
+    return url.href;
+  } catch { return ''; }
+}
+
 export function cleanImageUrl(u) {
   if (typeof u !== 'string') return '';
   try {
@@ -700,7 +754,7 @@ export function parseShelf(raw) {
       prev.expansionsSeen.push(...expansionsSeen);
       continue;
     }
-    items.push({ patch, seen: text(it.gelesen, 200) || '', expansionsSeen, imageUrl: cleanImageUrl(it.bild_url) });
+    items.push({ patch, seen: text(it.gelesen, 200) || '', expansionsSeen, imageUrl: cleanWebImageUrl(it.bild_url) });
   }
   if (!items.length) throw new Error('In der Antwort sind keine Spiele aus dem Regal enthalten.');
   return { items, unreadable: toInt(data?.unlesbar, 0, 999) || 0, truncated: !!data?.abgeschnitten };
