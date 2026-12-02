@@ -27,12 +27,12 @@
 - `index.html`: App-Gerüst, startet in der Kartei (`#/games`).
 - `js/core/store.js`: Datenspeicher mit austauschbarem Adapter. Datenbereiche: `games`, `people` (Personen und Gruppen), `plays` (Protokoll), `evenings` (Spieleabende). Speicherplatz `leeway-spielekompass` (nicht ändern, sonst sind vorhandene Daten weg).
 - `js/core/image-store.js`: Fotos in IndexedDB (Datenbank `leeway-spielekompass-bilder`).
-- `js/modules/`: `games.js` (Kartei, Filter, Detail, Verbindungen), `settings.js` (Darstellung, Kartei sichern, Speicher, Löschen), `abend.js` (Spieleabend-Planer), `tisch.js` (Am Tisch: Reihenfolge, Punkte, Wertung, Timer), `legal.js` (Impressum, Datenschutz).
+- `js/modules/`: `games.js` (Kartei, Filter, Detail, Verbindungen), `settings.js` (Darstellung, Kartei sichern, Ausleihliste, Verbindungen über `mountConnections` aus `games.js`, Speicher, Löschen), `abend.js` (Spieleabend-Planer), `tisch.js` (Am Tisch: Reihenfolge, Punkte, Wertung, Timer), `legal.js` (Impressum, Datenschutz).
 - `js/components/game-data.js`: Begriffe (Spielarten, Mechaniken, Kompetenzen), Filter, Auftrag an Claude und Auswertung der Antwort. Neue Mechaniken oder Kompetenzen hier ergänzen.
 - `js/components/game-ui.js`: Zuschnitt, Bearbeiten, Erkennen-Dialog, „Antwort übernehmen“, Kartei-Export und -Import.
 - `js/components/game-bgg.js`: Abgleich mit BoardGameGeek und Einordnung per Regeln.
 - `js/components/game-ai.js`: optionale vollautomatische Erkennung über die Claude API.
-- `js/components/verleih.js` + `leihen.html` / `js/leihen.js`: Verleih-Link ohne Server (Momentaufnahme der Kartei im „#“-Teil des Links, Anfrage als fertige Nachricht, Übernahme über `#/anfrage/<Code>` oder Zwischenablage). Ausleihliste (`openLoanListDialog` in `play-ui.js`). Details in `docs/SPIELEKOMPASS.md`.
+- `js/components/verleih.js` + `leihen.html` / `js/leihen.js`: Verleih-Link ohne Server (Momentaufnahme der Kartei im „#“-Teil des Links, Anfrage als fertige Nachricht, Übernahme über `#/anfrage/<Code>` oder Zwischenablage). Kurzer Link: `js/components/verleih-github.js` lädt die Kartei verschlüsselt per GitHub-Schlüssel nach `verleih/<Kennung>.txt` im Repo (die Website wird daraus gebaut). **Dateien unter `verleih/` nicht löschen**, sie stehen hinter verschickten Links. Ausleihliste (`openLoanListDialog` in `play-ui.js`). Details in `docs/SPIELEKOMPASS.md`.
 - `js/components/play-data.js`: reine Logik fürs Spielen (Verleih-Erinnerung, Protokoll-Auswertung, Würfel, Abendplanung). `play-ui.js`: Personen-Auswahl, Verleihen, „Heute gespielt“, Würfel-Dialog.
 - Antwortformat und Abläufe: `docs/SPIELEKOMPASS.md`.
 - Kompatibilität: Antworten mit `spielothek-antwort`, Karteien `leeway-spielothek` und Workspace-Sicherungen (`leeway-workspace`, nur Spiele) werden weiter verstanden.

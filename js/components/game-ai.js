@@ -54,7 +54,7 @@ async function callClaude(body) {
   if (res.ok) return res.json();
   let detail = '';
   try { detail = (await res.json())?.error?.message || ''; } catch { /* keine Details */ }
-  if (res.status === 401 || res.status === 403) throw new RecognitionError('Der API-Schlüssel wurde abgelehnt. Bitte unter „Verbindungen → Claude API“ prüfen.', { fatal: true });
+  if (res.status === 401 || res.status === 403) throw new RecognitionError('Der API-Schlüssel wurde abgelehnt. Bitte unter „Einstellungen → Verbindungen → Claude API“ prüfen.', { fatal: true });
   if (/credit|balance|billing/i.test(detail)) throw new RecognitionError('Das Guthaben für die Claude API ist aufgebraucht. Bitte in der Claude Console aufladen.', { fatal: true });
   if (res.status === 429) throw new RecognitionError('Zu viele Anfragen auf einmal. Bitte in einer Minute erneut versuchen.');
   if (res.status >= 500) throw new RecognitionError('Claude ist gerade überlastet. Bitte später erneut versuchen.');

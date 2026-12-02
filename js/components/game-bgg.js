@@ -44,7 +44,7 @@ async function bggGet(path) {
       throw new BggError('BoardGameGeek ist von hier aus nicht erreichbar. Entweder fehlt die Internetverbindung, oder BoardGameGeek erlaubt keine Abfrage direkt aus dem Browser (dann braucht es später eine Weiterleitung über den Heimserver).', { fatal: true });
     }
     if (res.status === 202 || res.status === 429) { await wait(2500 * (attempt + 1)); continue; }
-    if (res.status === 401) throw new BggError('BoardGameGeek hat den App-Schlüssel abgelehnt. Bitte unter „Verbindungen“ prüfen.', { fatal: true });
+    if (res.status === 401) throw new BggError('BoardGameGeek hat den App-Schlüssel abgelehnt. Bitte unter „Einstellungen → Verbindungen“ prüfen.', { fatal: true });
     if (!res.ok) throw new BggError(`BoardGameGeek antwortet nicht (${res.status}). Bitte später erneut versuchen.`);
     const doc = new DOMParser().parseFromString(await res.text(), 'application/xml');
     if (doc.querySelector('parsererror')) throw new BggError('Antwort von BoardGameGeek nicht lesbar.');

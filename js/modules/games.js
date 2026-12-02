@@ -3,21 +3,24 @@ import { icon } from '../core/icons.js';
 import { esc, plural, daysAgo, addDaysISO } from '../core/utils.js';
 import { APP } from '../config.js';
 import { emptyStateHTML, pageHeadHTML, confirmDialog, toast, openDialog } from '../core/ui.js';
-import { href } from '../core/router.js';
+import { href, navigate } from '../core/router.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, TIME_STEPS, labelLabel, videoSearchUrl, mergeExpansions, sortExpansions, categoryLabel, mechanicLabel, competenceLabel,
   playersText, durationText, ageText, timeLabel, isRecognized, needsExpansions, EXP_BATCH, SORTS, DEFAULT_SORT, sortResults, emptyFilter, filterActive, filterCount, filterGames, sampleGames,
 } from '../components/game-data.js';
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
-  exportKartei, importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
+  importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
   enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, addShelfPhotos, shelfSummary,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
-import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
+import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
+import {
+  getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLive, linkIdentity, shortHash, GH_TOKEN_URL,
+} from '../components/verleih-github.js';
 
 const status = (g) => g.recognition?.status || 'open';
 const isBusy = (g) => ['queued', 'running'].includes(status(g));
@@ -252,7 +255,7 @@ function openBarHTML(games) {
     parts.push(`<section class="dev-bar exp-bar" aria-label="Spiele ohne Erweiterungen" data-exp-bar>
       <div class="dev-bar-text">
         <strong>Bei ${esc(plural(noExp.length, 'Spiel', 'Spielen'))} fehlt noch die Liste der Erweiterungen</strong>
-        <span class="small muted">Ein Text-Auftrag an deine Claude-App für bis zu ${EXP_BATCH} Spiele auf einmal, ohne Fotos und ohne Zusatzkosten. Übernommen werden nur die Erweiterungen.${hasBggToken() ? ' Alternativ holt „Alle Spiele abgleichen“ unter Verbindungen sie von BoardGameGeek.' : ''}</span>
+        <span class="small muted">Ein Text-Auftrag an deine Claude-App für bis zu ${EXP_BATCH} Spiele auf einmal, ohne Fotos und ohne Zusatzkosten. Übernommen werden nur die Erweiterungen.${hasBggToken() ? ' Alternativ holt „Alle Spiele abgleichen“ (Einstellungen → Verbindungen) sie von BoardGameGeek.' : ''}</span>
       </div>
       <div class="dev-bar-actions">
         <button type="button" class="btn btn-ghost" data-g="exp-batch">${icon('list')}<span>Erweiterungen ergänzen</span></button>
@@ -299,43 +302,99 @@ function claudePanelHTML() {
   </div>`;
 }
 
-// Zuletzt erzeugter Verleih-Link (nur solange die App offen ist; er lässt sich jederzeit neu erzeugen).
+// Zuletzt erzeugter langer Verleih-Link (nur solange die App offen ist).
 let lastLink = null;
+// Stand des kurzen Links auf der Website: '' | 'pruefen' | 'bereit' | 'wartet'
+let liveState = '';
+
+/** Der kurze Link (bleibt immer gleich), sobald er einmal hochgeladen wurde. */
+function shortLink() {
+  const g = getGithub();
+  if (!g.at || !g.id || !g.key) return '';
+  return `${new URL('leihen.html', location.href.split('#')[0]).href}#${shortHash({ id: g.id, key: g.key })}`;
+}
+
+const when = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+function liveHTML() {
+  if (liveState === 'pruefen') return `<p class="small live-state" data-live><span class="spinner" aria-hidden="true"></span> Deine Website wird gerade aktualisiert. Das dauert meist ein bis zwei Minuten …</p>`;
+  if (liveState === 'bereit') return `<p class="small live-state is-on" data-live>${icon('check')} Auf der Website bereit. Gäste sehen jetzt den neuen Stand.</p>`;
+  if (liveState === 'wartet') return `<p class="small live-state" data-live>${icon('info')} Die Website zeigt noch den alten Stand. Meist hilft es, ein paar Minuten zu warten. Bleibt es so, wird die Website vermutlich nicht aus diesem GitHub-Repo gebaut.</p>`;
+  return '<p class="small live-state" data-live hidden></p>';
+}
+
+function githubSetupHTML() {
+  return `<div class="verleih-setup">
+    <p class="small"><strong>Einmalig einrichten: kurzer Link über GitHub.</strong> <span class="muted">Die App legt deine Kartei verschlüsselt in dein GitHub-Repo, deine Website liefert sie aus. Lesen kann sie nur, wer den Link hat.</span></p>
+    <ol class="small setup-steps">
+      <li><a href="${GH_TOKEN_URL}" target="_blank" rel="noopener noreferrer">Neuen GitHub-Schlüssel anlegen</a> (bei GitHub angemeldet sein).</li>
+      <li>Name: „Spielekompass Verleih“. Ablaufdatum: am besten 1 Jahr.</li>
+      <li>„Repository access“: <strong>Only select repositories</strong> → dein Spielekompass-Repo.</li>
+      <li>„Permissions“ → „Repository permissions“ → <strong>Contents: Read and write</strong>. Sonst nichts.</li>
+      <li>„Generate token“ tippen, den Schlüssel kopieren (beginnt mit „github_pat_“) und hier einfügen.</li>
+    </ol>
+    <form class="api-form" data-g-form="github">
+      <label class="visually-hidden" for="github-token">GitHub-Schlüssel</label>
+      <input id="github-token" type="password" name="token" placeholder="github_pat_…" autocomplete="off" spellcheck="false" required>
+      <button type="submit" class="btn btn-primary">${icon('check')}<span>Verbinden</span></button>
+    </form>
+    <details class="small verleih-more"><summary>Repo selbst angeben</summary>
+      <p class="muted">Nur nötig, wenn der Schlüssel mehrere Repos ändern darf. Form: name/repo.</p>
+      <input type="text" name="repo" id="github-repo" placeholder="name/spielekompass" autocomplete="off" spellcheck="false" aria-label="GitHub-Repo">
+    </details>
+    <p class="hint small">Der Schlüssel bleibt nur auf diesem Gerät und steht in keiner Sicherung. Er darf nur Dateien in diesem einen Repo ändern.</p>
+  </div>`;
+}
 
 function verleihPanelHTML(store) {
   const v = getVerleih();
+  const gh = getGithub();
+  const connected = hasGithub();
   const n = shareableGames(store).length;
   const noImg = shareableGames(store).filter((g) => !imagePath(g)).length;
+  const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
-    <p class="muted small">Ein Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Er zeigt den Stand von dem Moment, in dem du ihn erzeugst, auch welche Spiele gerade verliehen sind.
-      In der Übersicht sehen Gäste Titel, Spielerzahl, Dauer, Alter, Einordnung und ein Schachtelbild aus dem Web (meist von BoardGameGeek). Tippen sie ein Spiel an, sehen sie die ganze Info: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechaniken, Komplexität, Erweiterungen und Erklärvideo. Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild zeigen ihre Anfangsbuchstaben. Nicht dabei: eigene Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
-    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Erzeugen selbst.' : ''}</span></p>
+    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen und Erklärvideo, dazu ein Schachtelbild aus dem Web und ob das Spiel frei ist.
+      Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
+    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
+    ${connected ? `<p class="api-state is-on">${icon('check')}<span>GitHub verbunden: ${esc(gh.repo)}</span></p>` : githubSetupHTML()}
     <form class="verleih-form" data-g-form="verleih">
       <div class="form-grid">
         <div class="field"><label for="verleih-titel">Überschrift für Gäste</label>
           <input id="verleih-titel" name="titel" type="text" maxlength="60" value="${esc(v.titel || '')}" placeholder="z. B. Spiele von Anna" autocomplete="off"></div>
         <div class="field"><label for="verleih-kontakt">Anfragen an</label>
           <input id="verleih-kontakt" name="kontakt" type="text" maxlength="100" value="${esc(v.kontakt || '')}" placeholder="Handynummer oder E-Mail (optional)" autocomplete="off">
-          <p class="hint">Steht dann im Link. Damit gehen Nachrichten direkt an dich.</p></div>
+          <p class="hint">Sehen nur Gäste mit dem Link. Damit gehen Nachrichten direkt an dich.</p></div>
       </div>
-      <label class="verleih-kurz"><input type="checkbox" name="kurz" value="1" ${v.kurz ? 'checked' : ''}><span>Kurzer Link ohne Beschreibungen <span class="muted small">(nur nötig, wenn ein Programm den langen Link abschneidet)</span></span></label>
-      <div class="btn-row"><button type="submit" class="btn btn-primary" ${n ? '' : 'disabled'}>${icon('send')}<span>${lastLink ? 'Neuen Link erzeugen' : 'Verleih-Link erzeugen'}</span></button></div>
+      <div class="btn-row"><button type="submit" class="btn btn-primary" ${n && connected ? '' : 'disabled'}>${icon('send')}<span>${link ? 'Link aktualisieren' : 'Kurzen Link erstellen'}</span></button></div>
     </form>
-    ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link>
+    ${link ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(link)}" data-verleih-link>
         <button type="button" class="btn btn-primary" data-g="verleih-copy">${icon('copy')}<span>Kopieren</span></button></div>
-      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · ${lastLink.kurz ? 'ohne Beschreibungen' : 'mit allen Infos'} · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
+      <p class="small muted" data-verleih-stand>Zuletzt aktualisiert: ${esc(when(gh.at))} · ${esc(plural(n, 'Spiel', 'Spiele'))}</p>
+      ${liveHTML()}
       <div class="btn-row">
         ${navigator.share ? `<button type="button" class="btn btn-ghost" data-g="verleih-share">${icon('share')}<span>Teilen …</span></button>` : ''}
-        <a class="btn btn-ghost" href="${esc(lastLink.url)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
+        <a class="btn btn-ghost" href="${esc(link)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
       </div>` : ''}
+    ${connected ? `<p class="small"><button type="button" class="btn btn-quiet btn-small" data-g="github-remove">${icon('trash')}<span>GitHub-Schlüssel entfernen</span></button></p>` : ''}
+    <details class="small verleih-more verleih-lang"><summary>Ohne GitHub: langer Link</summary>
+      <p class="muted">Notlösung: Die ganze Kartei steckt im Link selbst. Ohne Beschreibungen hat er bei 100 Spielen etwa 5.000 bis 9.000 Zeichen, manche Programme schneiden das ab.</p>
+      <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-lang" ${n ? '' : 'disabled'}>${icon('send')}<span>Langen Link erzeugen</span></button></div>
+      ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link-lang">Langer Verleih-Link</label><input id="verleih-link-lang" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link-lang>
+        <button type="button" class="btn btn-ghost" data-g="verleih-copy-lang">${icon('copy')}<span>Kopieren</span></button></div>
+        <p class="muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>` : ''}
+    </details>
     <h4 class="field-label">Anfrage bekommen?</h4>
     <p class="muted small">Tippe den Link in der Nachricht an. Öffnet er sich nicht in dieser App, kopiere die ganze Nachricht und tippe hier auf „Anfrage übernehmen“.</p>
     <div class="btn-row">
       ${canReadClipboard() ? `<button type="button" class="btn btn-ghost" data-g="anfrage-paste">${icon('upload')}<span>Anfrage übernehmen</span></button>` : ''}
     </div>
-    <details class="small verleih-more" ${canReadClipboard() ? '' : 'open'}><summary>Nachricht von Hand einfügen</summary>
+    <details class="small verleih-more anfrage-more" ${canReadClipboard() ? '' : 'open'}><summary>Nachricht von Hand einfügen</summary>
       <form class="api-form" data-g-form="anfrage">
         <label class="visually-hidden" for="anfrage-text">Nachricht mit der Anfrage</label>
         <textarea id="anfrage-text" name="text" rows="3" placeholder="Nachricht hier einfügen"></textarea>
@@ -353,14 +412,6 @@ const apiPanelHTML = (store) => `<section class="panel api-panel">
 </section>`;
 
 // ================================================================= Liste
-/** Erinnerung an die Sicherung, wenn die letzte Kartei zu alt ist. */
-function backupHint(store) {
-  const last = store.settings.lastExportAt;
-  const ago = daysAgo(last);
-  if (last && ago < APP.backupReminderDays) return '';
-  return ` <strong>${last ? `Letzte Sicherung vor ${esc(plural(ago, 'Tag', 'Tagen'))}.` : 'Noch keine Sicherung.'}</strong>`;
-}
-
 function renderList(root, store) {
   const games = store.list('games');
   stats = playStats(store.list('plays'));
@@ -390,24 +441,9 @@ function renderList(root, store) {
       </div>
     </section>` : ''}
     <div data-results>${resultsHTML(games)}</div>
-    ${games.length ? `<section class="panel kartei-panel">
-      <h2>${icon('download')} Kartei sichern</h2>
-      <p class="muted small">Deine Spiele liegen nur auf diesem Gerät. Die Kartei-Datei enthält alle Angaben und Fotos – zum Sichern oder für ein zweites Gerät.${backupHint(store)}</p>
-      <div class="btn-row">
-        <button type="button" class="btn btn-ghost" data-g="export">${icon('download')}<span>Kartei exportieren</span></button>
-        <label class="btn btn-ghost file-btn">${icon('upload')}<span>Kartei einspielen …</span><input type="file" accept="application/json,.json" data-g="import" class="visually-hidden"></label>
-      </div>
-    </section>` : ''}
-    <div data-api>${apiPanelHTML(store)}</div>`;
+    `;
   hydrateCovers(root);
   resumeRecognition(store);
-  try {
-    if (sessionStorage.getItem(GOTO_KEY) === 'verleih') {
-      sessionStorage.removeItem(GOTO_KEY);
-      setTimeout(() => scrollToVerleih(root), 60);
-    }
-  } catch { /* privater Modus */ }
-
   const refresh = () => {
     const all = store.list('games');
     stats = playStats(store.list('plays'));
@@ -421,53 +457,6 @@ function renderList(root, store) {
   // Für update(): nur Teile neu zeichnen, damit Suche und Filter beim Erkennen im Hintergrund nicht springen.
   root.__refresh = refresh;
   root.__count = games.length;
-
-  root.addEventListener('submit', async (e) => {
-    if (e.target.dataset.gForm === 'verleih') {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim(), kurz: fd.get('kurz') === '1' });
-      const btn = e.target.querySelector('[type="submit"]');
-      btn.disabled = true;
-      try {
-        // Fehlende Titelbilder von BoardGameGeek holen (nur mit App-Schlüssel). Fehler dabei: Link trotzdem erzeugen.
-        try {
-          await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
-        } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
-        lastLink = await buildShareLink(store, v);
-        root.querySelector('#verbindung-verleih').outerHTML = verleihPanelHTML(store);
-        toast(`Verleih-Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
-      } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
-      return;
-    }
-    if (e.target.dataset.gForm === 'anfrage') {
-      e.preventDefault();
-      const code = findAnfrageCode(new FormData(e.target).get('text'));
-      if (!code) { toast('In diesem Text steckt keine Ausleihanfrage. Bitte die ganze Nachricht einfügen.', 'danger'); return; }
-      e.target.reset();
-      await openAnfrageDialog(store, code);
-      return;
-    }
-    if (e.target.dataset.gForm === 'bgg') {
-      e.preventDefault();
-      const token = String(new FormData(e.target).get('token') || '').trim();
-      if (!/^[\w.-]{16,}$/.test(token)) { toast('Das sieht nicht wie ein App-Schlüssel von BoardGameGeek aus.', 'danger'); return; }
-      setBggToken(token);
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-      const n = await enqueueBgg(store, store.list('games').filter((g) => !g.sample));
-      toast(n ? `BoardGameGeek verbunden – ${plural(n, 'Spiel wird', 'Spiele werden')} abgeglichen` : 'BoardGameGeek verbunden');
-      refresh();
-      return;
-    }
-    if (e.target.dataset.gForm !== 'api') return;
-    e.preventDefault();
-    const key = String(new FormData(e.target).get('key') || '').trim();
-    if (!/^sk-ant-[\w-]{10,}$/.test(key)) { toast('Das sieht nicht wie ein API-Schlüssel aus (beginnt mit „sk-ant-“).', 'danger'); return; }
-    setApiKey(key);
-    root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-    refresh();
-    toast('Automatische Erkennung ist aktiv');
-  });
 
   root.addEventListener('input', (e) => {
     if (e.target.matches('[data-g="search"]')) { filter.query = e.target.value; refresh(); }
@@ -484,6 +473,17 @@ function renderList(root, store) {
       const files = [...e.target.files];
       e.target.value = '';
       try { await addShelfPhotos(store, files); } catch (err) { toast(err.message || 'Das Regalfoto hat nicht geklappt.', 'danger'); }
+      return;
+    }
+    // Leere Kartei: „Kartei einspielen“ steht direkt in der Startansicht (sonst in den Einstellungen).
+    if (g === 'import' && e.target.files?.[0]) {
+      try {
+        const n = await importKartei(store, e.target.files[0]);
+        toast(n ? `${plural(n, 'Spiel', 'Spiele')} übernommen` : 'Alles war schon auf dem neuesten Stand');
+      } catch (err) {
+        toast(err.message, 'danger');
+      }
+      e.target.value = '';
       return;
     }
     if (g === 'photos' && e.target.files?.length) {
@@ -509,15 +509,6 @@ function renderList(root, store) {
       } catch (err) {
         toast(err.message, 'danger');
       }
-    }
-    if (g === 'import' && e.target.files?.[0]) {
-      try {
-        const n = await importKartei(store, e.target.files[0]);
-        toast(n ? `${plural(n, 'Spiel', 'Spiele')} übernommen` : 'Alles war schon auf dem neuesten Stand');
-      } catch (err) {
-        toast(err.message, 'danger');
-      }
-      e.target.value = '';
     }
   });
   root.addEventListener('click', async (e) => {
@@ -583,30 +574,134 @@ function renderList(root, store) {
       if (g?.loan) { await store.update('games', g.id, { loan: { ...g.loan, snoozeUntil: addDaysISO(7) } }); toast('Erinnerung in einer Woche'); }
     }
     if (a === 'recognize-open') await recognize(store, store.list('games').filter((g) => !isBusy(g) && !isRecognized(g)));
-    if (a === 'bgg-remove') {
-      setBggToken('');
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-      toast('Schlüssel entfernt');
+    if (a === 'verleih-goto') { goToSettings('verleih'); return; }
+    if (a === 'loan-list') openLoanListDialog(store);
+  });
+}
+
+/**
+ * Verbindungen (Verleih-Link, BoardGameGeek, Claude API) als eigener Baustein.
+ * Steht seit 1.12.0 in den Einstellungen, nicht mehr unten in der Kartei.
+ */
+export function mountConnections(root, store) {
+  const host = root.querySelector('[data-api]');
+  const redraw = () => { host.innerHTML = apiPanelHTML(store); };
+  redraw();
+  host.addEventListener('submit', async (e) => {
+    if (e.target.dataset.gForm === 'verleih') {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim() });
+      const btn = e.target.querySelector('[type="submit"]');
+      btn.disabled = true;
+      try {
+        // Fehlende Titelbilder von BoardGameGeek holen (nur mit App-Schlüssel). Fehler dabei: Link trotzdem erzeugen.
+        try {
+          await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
+        } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
+        btn.querySelector('span').textContent = 'Wird hochgeladen …';
+        const { data, count } = shareData(store, v);
+        const res = await publishShort(data);
+        liveState = 'pruefen';
+        redrawVerleih(root, store);
+        toast(`Verleih-Link aktualisiert – ${plural(count, 'Spiel', 'Spiele')}`);
+        watchLive(root, store, res.content);
+      } catch (err) { toast(err.message, 'danger'); redrawVerleih(root, store); }
+      return;
     }
+    if (e.target.dataset.gForm === 'github') {
+      e.preventDefault();
+      const token = String(new FormData(e.target).get('token') || '').trim();
+      if (!looksLikeToken(token)) { toast('Das sieht nicht wie ein GitHub-Schlüssel aus (beginnt mit „github_pat_“).', 'danger'); return; }
+      const repo = String(root.querySelector('#github-repo')?.value || '').trim();
+      const btn = e.target.querySelector('[type="submit"]');
+      btn.disabled = true;
+      try {
+        const r = await connectGithub(token, repo);
+        redrawVerleih(root, store);
+        toast(`GitHub verbunden: ${r.repo}`);
+      } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
+      return;
+    }
+    if (e.target.dataset.gForm === 'anfrage') {
+      e.preventDefault();
+      const code = findAnfrageCode(new FormData(e.target).get('text'));
+      if (!code) { toast('In diesem Text steckt keine Ausleihanfrage. Bitte die ganze Nachricht einfügen.', 'danger'); return; }
+      e.target.reset();
+      await openAnfrageDialog(store, code);
+      return;
+    }
+    if (e.target.dataset.gForm === 'bgg') {
+      e.preventDefault();
+      const token = String(new FormData(e.target).get('token') || '').trim();
+      if (!/^[\w.-]{16,}$/.test(token)) { toast('Das sieht nicht wie ein App-Schlüssel von BoardGameGeek aus.', 'danger'); return; }
+      setBggToken(token);
+      redraw();
+      const n = await enqueueBgg(store, store.list('games').filter((g) => !g.sample));
+      toast(n ? `BoardGameGeek verbunden – ${plural(n, 'Spiel wird', 'Spiele werden')} abgeglichen` : 'BoardGameGeek verbunden');
+      return;
+    }
+    if (e.target.dataset.gForm !== 'api') return;
+    e.preventDefault();
+    const key = String(new FormData(e.target).get('key') || '').trim();
+    if (!/^sk-ant-[\w-]{10,}$/.test(key)) { toast('Das sieht nicht wie ein API-Schlüssel aus (beginnt mit „sk-ant-“).', 'danger'); return; }
+    setApiKey(key);
+    redraw();
+    toast('Automatische Erkennung ist aktiv');
+  });
+
+  host.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-g]');
+    if (!el) return;
+    const a = el.dataset.g;
+    if (a === 'bgg-remove') { setBggToken(''); redraw(); toast('Schlüssel entfernt'); }
     if (a === 'bgg-all') {
       const n = await enqueueBgg(store, store.list('games'), { force: true });
       toast(n ? `${plural(n, 'Spiel wird', 'Spiele werden')} mit BoardGameGeek abgeglichen` : 'Kein Spiel mit Titel zum Abgleichen');
     }
-    if (a === 'api-remove') {
-      setApiKey('');
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-      refresh();
-      toast('Schlüssel entfernt');
-    }
-    if (a === 'export') {
-      try { toast(`${plural(await exportKartei(store), 'Spiel', 'Spiele')} exportiert`); } catch (err) { toast(err.message, 'danger'); }
-    }
-    if (a.startsWith('verleih-') || a === 'anfrage-paste' || a === 'loan-list') await verleihAction(root, store, a);
+    if (a === 'api-remove') { setApiKey(''); redraw(); toast('Schlüssel entfernt'); }
+    if (a.startsWith('verleih-') || a === 'anfrage-paste' || a === 'github-remove') await verleihAction(root, store, a);
   });
 }
 
-/** Springt zum Block „Verleih-Link“ (ganz unten unter „Verbindungen“) und hebt ihn kurz hervor. */
-function scrollToVerleih(root) {
+/** Verbindungen neu zeichnen (z. B. nach Änderungen an Spielen), ohne die Bedienung neu anzuhängen. */
+export function redrawConnections(root, store) {
+  const host = root.querySelector('[data-api]');
+  if (host) host.innerHTML = apiPanelHTML(store);
+}
+
+/** Zu einem Abschnitt der Einstellungen springen (z. B. „verleih“). */
+function goToSettings(target) {
+  try { sessionStorage.setItem(GOTO_KEY, target); } catch { /* privater Modus */ }
+  navigate('settings');
+}
+
+function redrawVerleih(root, store) {
+  const b = root.querySelector('#verbindung-verleih');
+  if (b) b.outerHTML = verleihPanelHTML(store);
+}
+
+/** Nach dem Hochladen: prüfen, bis die Website die neue Fassung ausliefert (höchstens etwa 5 Minuten). */
+let liveTimer = null;
+function watchLive(root, store, content) {
+  clearTimeout(liveTimer);
+  const { id } = linkIdentity();
+  const started = Date.now();
+  const show = () => {
+    // Der Block kann inzwischen neu gezeichnet worden sein (z. B. in den Einstellungen): immer das aktuelle Element nehmen.
+    const el = document.querySelector('#verbindung-verleih [data-live]');
+    if (el) el.outerHTML = liveHTML();
+  };
+  const tick = async () => {
+    if (await isLive(content, id)) { liveState = 'bereit'; show(); return; }
+    if (Date.now() - started > 5 * 60 * 1000) { liveState = 'wartet'; show(); return; }
+    liveTimer = setTimeout(tick, 10000);
+  };
+  liveTimer = setTimeout(tick, 3000);
+}
+
+/** Springt zum Block „Verleih-Link“ (Einstellungen → Verbindungen) und hebt ihn kurz hervor. */
+export function scrollToVerleih(root) {
   const block = root.querySelector('#verbindung-verleih');
   if (!block) return;
   block.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -620,22 +715,34 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
-  if (a === 'verleih-goto') { scrollToVerleih(root); return; }
-  if (a === 'loan-list') { openLoanListDialog(store); return; }
   if (a === 'verleih-bilder') {
     await openImagesBatchDialog(store);
-    const b = root.querySelector('#verbindung-verleih');
-    if (b) b.outerHTML = verleihPanelHTML(store);
+    redrawVerleih(root, store);
     return;
   }
-  if (a === 'verleih-copy' && lastLink) {
-    try { await navigator.clipboard.writeText(lastLink.url); toast('Link kopiert'); } catch {
-      root.querySelector('[data-verleih-link]')?.select();
+  const copy = async (url, sel) => {
+    try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch {
+      root.querySelector(sel)?.select();
       toast('Link markiert – jetzt kopieren', 'info');
     }
+  };
+  if (a === 'verleih-copy' && shortLink()) await copy(shortLink(), '[data-verleih-link]');
+  if (a === 'verleih-copy-lang' && lastLink) await copy(lastLink.url, '[data-verleih-link-lang]');
+  if (a === 'verleih-share' && shortLink()) {
+    try { await navigator.share({ title: getVerleih().titel || 'Meine Spiele', text: 'Hier kannst du meine Spiele ansehen und eine Ausleihe anfragen:', url: shortLink() }); } catch { /* abgebrochen */ }
   }
-  if (a === 'verleih-share' && lastLink) {
-    try { await navigator.share({ title: getVerleih().titel || 'Meine Spiele', text: 'Hier kannst du meine Spiele ansehen und eine Ausleihe anfragen:', url: lastLink.url }); } catch { /* abgebrochen */ }
+  if (a === 'verleih-lang') {
+    lastLink = await buildShareLink(store, { ...getVerleih(), kurz: true });
+    redrawVerleih(root, store);
+    const d = root.querySelector('.verleih-lang');
+    if (d) d.open = true;
+    toast(`Langer Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
+  }
+  if (a === 'github-remove') {
+    if (!await confirmDialog({ title: 'GitHub-Schlüssel entfernen?', message: 'Der verschickte Link funktioniert weiter, zeigt aber den letzten Stand. Zum Aktualisieren verbindest du GitHub wieder; der Link bleibt derselbe.', confirmLabel: 'Entfernen' })) return;
+    disconnectGithub();
+    redrawVerleih(root, store);
+    toast('Schlüssel entfernt');
   }
   if (a === 'anfrage-paste') {
     let text = '';

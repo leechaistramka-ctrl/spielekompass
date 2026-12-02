@@ -135,12 +135,15 @@ export function detailRow(g) {
   return [
     clip(g.publisher, 80), clip(g.description), clip(g.pedagogy), Number(g.weight) || 0,
     httpsUrl(g.videoUrl), clip(g.videoChannel, 60), owned,
+    // Ab 1.12.0: Themen-Schlagworte und realistische Spielzeit (eigene Angabe, sonst Schätzung von Claude).
+    (g.tags || []).filter(Boolean).slice(0, 12).map((t) => clip(t, 40)),
+    Number(g.ownMinutes || g.realMinutes) || 0, Number(g.explainMinutes) || 0,
   ];
 }
 
 export function rowToGame(r) {
   const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
-    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions] = r;
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
@@ -151,6 +154,8 @@ export function rowToGame(r) {
     weight: Number(weight) > 0 && Number(weight) <= 5 ? Number(weight) : null,
     videoUrl: httpsUrl(videoUrl), videoChannel: String(videoChannel || ''),
     expansions: Array.isArray(expansions) ? expansions.map(String).filter(Boolean) : [],
+    tags: Array.isArray(tags) ? tags.map(String).filter(Boolean) : [],
+    realMinutes: Number(realMinutes) > 0 ? Number(realMinutes) : null, explainMinutes: Number(explainMinutes) > 0 ? Number(explainMinutes) : null,
   };
 }
 
@@ -173,12 +178,24 @@ export async function fillShareImages(store, onProgress) {
   return n;
 }
 
-/** Baut den Link für Gäste. Liefert { url, count, images }. */
-export async function buildShareLink(store, { titel = '', kontakt = '', kurz = false } = {}) {
+/** Momentaufnahme für Gäste: { data, count, images }. */
+export function shareData(store, { titel = '', kontakt = '', kurz = false } = {}) {
   const games = shareableGames(store).sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
   const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map((g) => snapshotRow(g, { full: !kurz })) };
+  return { data, count: games.length, images: games.filter((g) => imagePath(g)).length };
+}
+
+/** Langer Link: alles steckt im Link selbst (ohne GitHub). Liefert { url, count, images }. */
+export async function buildShareLink(store, opts = {}) {
+  const { data, count, images } = shareData(store, opts);
   const base = new URL('leihen.html', location.href.split('#')[0]).href;
-  return { url: `${base}#${await pack(data)}`, count: games.length, images: games.filter((g) => imagePath(g)).length, kurz: !!kurz };
+  return { url: `${base}#${await pack(data)}`, count, images, kurz: !!opts.kurz, lang: true };
+}
+
+/** Entpackte Momentaufnahme → Kartei für die Gast-Seite. */
+export function karteiFromData(data) {
+  if (!data || !Array.isArray(data.g)) throw new Error('Dieser Link enthält keine Kartei.');
+  return { titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title) };
 }
 
 /** Liest die Momentaufnahme aus dem „#“-Teil der Gast-Seite. */
@@ -189,8 +206,7 @@ export async function readShareLink(hash) {
   try { data = await unpack(code); } catch (err) {
     throw new Error(/alt/.test(err.message) ? err.message : 'Dieser Link ist beschädigt oder unvollständig. Bitte den ganzen Link öffnen, so wie du ihn bekommen hast.');
   }
-  if (!data || !Array.isArray(data.g)) throw new Error('Dieser Link enthält keine Kartei.');
-  return { titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title) };
+  return karteiFromData(data);
 }
 
 // ---------------------------------------------------------------- Anfrage
