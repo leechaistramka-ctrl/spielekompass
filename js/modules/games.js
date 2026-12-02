@@ -311,7 +311,7 @@ let liveState = '';
 function shortLink() {
   const g = getGithub();
   if (!g.at || !g.id || !g.key) return '';
-  return `${new URL('leihen.html', location.href.split('#')[0]).href}#${shortHash({ id: g.id, key: g.key })}`;
+  return `${new URL('leihen.html', location.href.split('#')[0]).href}#${shortHash({ id: g.id, key: g.key, repo: g.repo, branch: g.branch })}`;
 }
 
 const when = (iso) => {
@@ -320,9 +320,9 @@ const when = (iso) => {
 };
 
 function liveHTML() {
-  if (liveState === 'pruefen') return `<p class="small live-state" data-live><span class="spinner" aria-hidden="true"></span> Deine Website wird gerade aktualisiert. Das dauert meist ein bis zwei Minuten …</p>`;
+  if (liveState === 'pruefen') return `<p class="small live-state" data-live><span class="spinner" aria-hidden="true"></span> Hochgeladen. Der Link funktioniert schon; deine Website zieht in ein bis zwei Minuten nach …</p>`;
   if (liveState === 'bereit') return `<p class="small live-state is-on" data-live>${icon('check')} Auf der Website bereit. Gäste sehen jetzt den neuen Stand.</p>`;
-  if (liveState === 'wartet') return `<p class="small live-state" data-live>${icon('info')} Die Website zeigt noch den alten Stand. Meist hilft es, ein paar Minuten zu warten. Bleibt es so, wird die Website vermutlich nicht aus diesem GitHub-Repo gebaut.</p>`;
+  if (liveState === 'wartet') return `<p class="small live-state" data-live>${icon('info')} Deine Website zeigt noch den alten Stand. Der Link funktioniert trotzdem: Gäste bekommen die Kartei dann direkt aus deinem GitHub-Repo.</p>`;
   return '<p class="small live-state" data-live hidden></p>';
 }
 

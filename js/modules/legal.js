@@ -134,6 +134,8 @@ export const datenschutz = {
           mit deinem GitHub-Schlüssel in dein eigenes GitHub-Repo (GitHub Inc., USA; Datenschutz: docs.github.com/site-policy). Von dort baut der Webhoster die Website, die die Datei an Gäste ausliefert.
           Der Schlüssel zum Entschlüsseln steht nur im Link, im Teil hinter „#“, den der Browser nicht an den Webhoster schickt. GitHub und der Webhoster sehen nur unlesbare Daten,
           dazu die IP-Adresse deines Geräts beim Hochladen bzw. die der Gäste beim Abrufen. Der GitHub-Schlüssel bleibt nur auf diesem Gerät und ist nicht Teil von Sicherungen.
+          Liefert die Website die Datei noch nicht aus (z. B. kurz nach dem Aktualisieren), holt die Gast-Seite die verschlüsselte Datei direkt aus deinem öffentlichen GitHub-Repo
+          (raw.githubusercontent.com); dabei sieht GitHub die IP-Adresse der Gäste. Repo und Zweig stehen dafür im Link.
           Ohne GitHub gibt es den langen Link: Dann steckt die Momentaufnahme (ohne Beschreibungen) ganz im Link und liegt auf keinem Server.
           Wer den Link hat, kann die Kartei lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
           <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
