@@ -1236,7 +1236,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
         erweiterungen_im_regal: [{ name: 'Queendomino' }] },
       { titel: 'Azul', sicherheit: 'niedrig', gelesen: 'AZ…', bild_url: 'https://cf.geekdo-images.com/ohne-cors/pic2.png' },
       { titel: 'azul', sicherheit: 'niedrig' },
-      { titel: 'Böses Bild', sicherheit: 'hoch', bild_url: 'https://example.org/x.png' },
+      { titel: 'Böses Bild', sicherheit: 'hoch', bild_url: 'http://example.org/x.png' },
     ] }) + '\n```';
 
     await test('Regalfoto: Knopf, Dialog mit Auftrag (Rücken lesen, Grundspiel statt Erweiterung)', async () => {
@@ -1442,7 +1442,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
-  await test('Verleih-Link mit Bildern: BGG-Bilder im Link, fehlende werden gesammelt geholt, nur BoardGameGeek erlaubt', async () => {
+  await test('Verleih-Link mit Bildern: BGG- und Web-Bilder im Link, fehlende werden gesammelt geholt, unsichere Adressen abgewiesen', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
     const bggCalls = [];
@@ -1457,12 +1457,14 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     });
     const imgs = [];
     await c.route('https://cf.geekdo-images.com/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }); });
+    await c.route('https://verlag.example/**', (route) => { imgs.push(route.request().url()); return route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }); });
     await p.evaluate(async () => {
       localStorage.setItem('leeway-spielekompass-bgg', 'testtoken1234567890abcd');
       const s = window.__leeway.store;
       await s.create('games', { title: 'Mit Bild', bggId: 11, bggImage: 'https://cf.geekdo-images.com/vorhanden__thumb/img/x=/fit-in/200x150/pic1.jpg', recognition: { status: 'done' } });
       await s.create('games', { title: 'Ohne Bild', bggId: 22, recognition: { status: 'done' } });
-      await s.create('games', { title: 'Fremdes Bild', bggImage: 'https://boese.example/bild.jpg', recognition: { status: 'done' } });
+      await s.create('games', { title: 'Verlagsbild', bggImage: 'https://verlag.example/azul.jpg', recognition: { status: 'done' } });
+      await s.create('games', { title: 'Unsicher', bggImage: 'http://unsicher.example/a.jpg', recognition: { status: 'done' } });
     });
     await p.reload();
     await p.waitForSelector('.view-games');
@@ -1471,22 +1473,62 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(bggCalls.length === 1 && bggCalls[0].includes('id=22'), 'Nur das fehlende Bild sollte geholt werden: ' + bggCalls.join(' | '));
     const stored = await p.evaluate(() => window.__leeway.store.list('games').find((g) => g.title === 'Ohne Bild').bggImage);
     assert(stored.includes('__thumb'), 'Vorschaubild nicht gemerkt: ' + stored);
-    assert((await p.textContent('#verbindung-verleih')).includes('davon 2 mit Bild'), 'Anzahl der Bilder fehlt');
+    assert((await p.textContent('#verbindung-verleih')).includes('davon 3 mit Bild'), 'Anzahl der Bilder fehlt');
 
     const g = await c.newPage();
     await g.goto(url);
     await g.waitForSelector('.guest-card');
-    await g.waitForFunction(() => document.querySelectorAll('.guest-card .cover.has-image').length === 2);
+    await g.waitForFunction(() => document.querySelectorAll('.guest-card .cover.has-image').length === 3);
     const srcs = await g.$$eval('.guest-card img', (els) => els.map((e) => e.getAttribute('src')));
-    assert(srcs.length === 2 && srcs.every((x) => x.startsWith('https://cf.geekdo-images.com/')), 'Bilder falsch: ' + srcs.join(' | '));
-    assert(!imgs.some((u) => !u.startsWith('https://cf.geekdo-images.com/')), 'Fremder Bildserver');
-    assert((await g.textContent('.guest-foot')).includes('BoardGameGeek'), 'Hinweis auf BoardGameGeek fehlt');
+    assert(srcs.length === 3 && srcs.filter((x) => x.startsWith('https://cf.geekdo-images.com/')).length === 2 && srcs.includes('https://verlag.example/azul.jpg'), 'Bilder falsch: ' + srcs.join(' | '));
+    assert(!imgs.some((u) => u.includes('unsicher')), 'Bild ohne https geladen');
+    const foot = await g.textContent('.guest-foot');
+    assert(foot.includes('BoardGameGeek') && foot.includes('verlag.example'), 'Hinweis auf Bildquellen fehlt: ' + foot);
     // Manipulierte Bildangaben im Link führen nicht zu fremden Servern.
     const bad = await g.evaluate(async () => {
       const m = await import('./js/components/verleih.js');
-      return ['../x', '//boese.example/a.jpg', 'a"onerror="x', 'https://boese.example/a.jpg'].map(m.imageUrl);
+      return ['../x', '//boese.example/a.jpg', 'a"onerror="x', 'http://boese.example/a.jpg', 'javascript:alert(1)', 'https://user:pw@boese.example/a.jpg', 'https://boese.example/a b.jpg'].map(m.imageUrl);
     });
     assert(bad.every((x) => x === ''), 'Manipulierte Bildadresse durchgelassen: ' + bad.join(' | '));
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
+  await test('Bilder ohne BGG-Schlüssel: Sammel-Auftrag an Claude, Antwort setzt Bildadresse und Titelbild', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
+    await c.route('https://cf.geekdo-images.com/**', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }));
+    await c.route('https://commons.example/**', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'image/png' }, body: png }));
+    const ids = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      const a = await s.create('games', { title: 'Azul', recognition: { status: 'done' } });
+      const b = await s.create('games', { title: 'Dixit', bggId: 39856, cover: false, recognition: { status: 'done' } });
+      const k = await s.create('games', { title: 'Kaputt', recognition: { status: 'done' } });
+      return [a.id, b.id, k.id];
+    });
+    await p.reload();
+    await p.waitForSelector('#verbindung-verleih');
+    assert((await p.textContent('#verbindung-verleih')).includes('3 Spiele haben noch kein Bild'), 'Hinweis auf fehlende Bilder fehlt');
+    await p.click('[data-g="verleih-bilder"]');
+    await p.waitForSelector('.sheet-batch');
+    const prompt = await p.textContent('.sheet-batch .recog-prompt pre');
+    assert(prompt.includes('"auftrag": "bilder"') && prompt.includes('og:image') && prompt.includes('Azul') && prompt.includes('39856'), 'Auftrag unvollständig');
+    const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'bilder', spiele: [
+      { kennung: ids[0], bgg_id: 230802, bild_url: 'https://cf.geekdo-images.com/azul__original/img/x=/0x0/pic3718275.jpg' },
+      { kennung: ids[1], bild_url: 'https://commons.example/dixit.png' },
+      { kennung: ids[2], bild_url: 'http://unsicher.example/x.jpg' },
+    ] }) + '\n```';
+    await p.fill('[data-r-answer]', answer);
+    await p.click('[data-r="apply"]');
+    await p.waitForFunction(() => window.__leeway.store.list('games').filter((g) => g.bggImage).length === 2);
+    const games = await p.evaluate(() => window.__leeway.store.list('games'));
+    const azul = games.find((g) => g.title === 'Azul');
+    assert(azul.bggId === 230802 && azul.bggImage.includes('pic3718275'), 'Azul falsch: ' + JSON.stringify(azul));
+    assert(games.find((g) => g.title === 'Dixit').bggId === 39856, 'Vorhandene BGG-Nummer überschrieben');
+    assert(!games.find((g) => g.title === 'Kaputt').bggImage, 'Bild ohne https übernommen');
+    await p.waitForFunction(() => window.__leeway.store.list('games').filter((g) => g.cover || g.coverUrl).length === 2);
+    await p.waitForFunction(() => document.querySelector('#verbindung-verleih')?.textContent.includes('1 Spiel hat noch kein Bild'), null, { timeout: 5000 })
+      .catch(() => { throw new Error('Zähler nicht aktualisiert'); });
     assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
     await c.close();
   });

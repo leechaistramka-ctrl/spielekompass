@@ -11,6 +11,7 @@ import { openDialog, fieldHTML, toast } from '../core/ui.js';
 import { putImage, getImage, imageURL, deleteImage, blobToDataURL, dataURLToBlob } from '../core/image-store.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
+  imagesPrompt, needsImage, IMG_BATCH,
 } from './game-data.js';
 import { hasApiKey, recognizeGame, recognizeShelf } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
@@ -642,9 +643,17 @@ export async function applyRecognition(store, answer, ids, options = {}) {
   const changes = parseRecognition(answer, ids, options);
   if (options.info) options.info.truncated = !!changes.truncated;
   const done = [];
-  for (const { id, patch, onlyExpansions, onlyPatch } of changes) {
+  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage } of changes) {
     if (!store.get('games', id)) continue;
     if (onlyPatch) { await store.update('games', id, patch); continue; } // z. B. nur Spielzeiten
+    if (onlyImage) {
+      // Nur Bild aus dem Web: Adresse merken (Verleih-Link) und als Titelbild nehmen, wenn noch keins da ist.
+      const { bggIdFound, ...p } = patch;
+      if (bggIdFound && !store.get('games', id).bggId) p.bggId = bggIdFound;
+      await store.update('games', id, p);
+      await setCoverFromUrl(store, id, p.bggImage);
+      continue;
+    }
     if (onlyExpansions) {
       // Nur Erweiterungen: kein erneuter Abgleich mit BoardGameGeek, sonst bleibt alles, wie es ist.
       await store.update('games', id, resolveExpansions(store.get('games', id), patch));
@@ -660,6 +669,8 @@ export async function applyRecognition(store, answer, ids, options = {}) {
       } catch { /* Titelbild bleibt wie es ist */ }
     }
     done.push(await store.update('games', id, resolveExpansions(store.get('games', id), patch)));
+    // Ohne eigenes Foto: Bild aus dem Web als Titelbild nehmen.
+    if (patch.bggImage) await setCoverFromUrl(store, id, patch.bggImage);
   }
   if (done.length) await enqueueBgg(store, done, { force: true });
   return changes.filter(({ id }) => store.get('games', id)).length;
@@ -1041,6 +1052,15 @@ export const openDurationBatchDialog = (store) => openTextBatchDialog(store, {
   intro: 'Claude schätzt aus Erfahrungsberichten, wie lange eine Partie wirklich dauert und wie lange das Erklären braucht. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Übernommen werden nur die Spielzeiten. Eure eigenen gemessenen Zeiten haben später Vorrang.',
   noneText: 'Alle Spiele haben schon eine realistische Spielzeit.',
   doneText: (n, left) => `Spielzeiten für ${plural(n, 'Spiel', 'Spiele')} eingetragen${left ? ` – noch ${left} offen` : ''}`,
+});
+
+/** Sammel-Auftrag „Bilder ergänzen“: Claude sucht Schachtelbilder im Web (vor allem BoardGameGeek), ohne BGG-Schlüssel. */
+export const openImagesBatchDialog = (store) => openTextBatchDialog(store, {
+  need: needsImage, size: IMG_BATCH, prompt: imagesPrompt,
+  title: 'Bilder ergänzen', againLabel: 'Bilder ergänzen', applyLabel: 'Bilder übernehmen',
+  intro: 'Claude sucht im Web zu jedem Spiel ein Bild der Schachtel, am liebsten von BoardGameGeek. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Die Bilder erscheinen im Verleih-Link und als Titelbild bei Spielen ohne eigenes Foto.',
+  noneText: 'Alle Spiele haben schon ein Bild aus dem Web.',
+  doneText: (n, left) => `Bilder für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} ohne Bild` : ''}`,
 });
 
 // ================================================================= Kartei sichern

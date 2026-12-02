@@ -84,18 +84,25 @@ export async function unpack(str) {
  * Nur diese Angaben verlassen das Gerät, als kompakte Liste:
  * [kurzeKennung, Titel, SpielerMin, SpielerMax, DauerMin, DauerMax, Alter, Spielart, Mechaniken, Kompetenzen,
  *  verliehen (1/0), zurück bis, beste Spielerzahl, Jahr, BGG-Nummer, Bild]
- * Bild = Adresse des Titelbilds bei BoardGameGeek ohne „https://cf.geekdo-images.com/“ (eigene Fotos passen nicht in einen Link).
+ * Bild = Adresse des Titelbilds aus dem Web: bei BoardGameGeek ohne „https://cf.geekdo-images.com/“, sonst ganz
+ * (eigene Fotos passen nicht in einen Link).
  */
 export const IMG_HOST = 'https://cf.geekdo-images.com/';
 /** Nur Bilder von BoardGameGeek, gekürzt um den immer gleichen Anfang. */
 export function imagePath(g) {
   const url = String(g.bggImage || (g.coverSource === 'bgg' ? g.coverUrl : '') || '');
-  return url.startsWith(IMG_HOST) ? url.slice(IMG_HOST.length) : '';
+  if (url.startsWith(IMG_HOST)) return url.slice(IMG_HOST.length);
+  // Andere Bildquellen aus dem Web (Verlag, Wikimedia …): ganze Adresse, nur https.
+  return /^https:\/\/[^\s"'<>]+$/.test(url) && url.length <= 600 ? url : '';
 }
-/** Gekürzte Adresse → vollständige Adresse (nur BoardGameGeek, keine fremden Server). */
+/** Gekürzte Adresse → vollständige Adresse. Ganze Adressen nur per https (BoardGameGeek oder andere Bildquellen). */
 export function imageUrl(path) {
   const p = String(path || '');
-  if (!p || /^[/\\]|:\/\/|\.\.|[\s"'<>]/.test(p)) return '';
+  if (/^https:\/\//.test(p)) {
+    if (/[\s"'<>]/.test(p) || p.length > 600) return '';
+    try { const u = new URL(p); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch { return ''; }
+  }
+  if (!p || /^[/\\]|^[a-z][\w+.-]*:|:\/\/|\.\.|[\s"'<>]/i.test(p)) return '';
   try {
     const u = new URL(IMG_HOST + p);
     return u.origin + '/' === IMG_HOST ? u.href : '';

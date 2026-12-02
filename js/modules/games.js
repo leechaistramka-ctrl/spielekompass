@@ -11,13 +11,13 @@ import {
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   exportKartei, importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, addShelfPhotos, shelfSummary,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, addShelfPhotos, shelfSummary,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog } from '../components/play-ui.js';
-import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames, fillShareImages } from '../components/verleih.js';
+import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
 
 const status = (g) => g.recognition?.status || 'open';
 const isBusy = (g) => ['queued', 'running'].includes(status(g));
@@ -305,10 +305,13 @@ let lastLink = null;
 function verleihPanelHTML(store) {
   const v = getVerleih();
   const n = shareableGames(store).length;
+  const noImg = shareableGames(store).filter((g) => !imagePath(g)).length;
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
     <p class="muted small">Ein Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Er zeigt den Stand von dem Moment, in dem du ihn erzeugst, auch welche Spiele gerade verliehen sind.
-      Sichtbar sind Titel, Spielerzahl, Dauer, Alter, Einordnung und das Titelbild von BoardGameGeek. Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild von BoardGameGeek zeigen ihre Anfangsbuchstaben. Nicht dabei: Notizen, Labels, Namen, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.${hasBggToken() ? '' : ' Tipp: Mit verbundenem BoardGameGeek holt die App fehlende Bilder beim Erzeugen automatisch.'}</p>
+      Sichtbar sind Titel, Spielerzahl, Dauer, Alter, Einordnung und ein Schachtelbild aus dem Web (meist von BoardGameGeek). Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild zeigen ihre Anfangsbuchstaben. Nicht dabei: Notizen, Labels, Namen, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
+    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Erzeugen selbst.' : ''}</span></p>
+      <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
     <form class="verleih-form" data-g-form="verleih">
       <div class="form-grid">
         <div class="field"><label for="verleih-titel">Überschrift für Gäste</label>
@@ -617,6 +620,12 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
   if (a === 'verleih-goto') { scrollToVerleih(root); return; }
+  if (a === 'verleih-bilder') {
+    await openImagesBatchDialog(store);
+    const b = root.querySelector('#verbindung-verleih');
+    if (b) b.outerHTML = verleihPanelHTML(store);
+    return;
+  }
   if (a === 'verleih-copy' && lastLink) {
     try { await navigator.clipboard.writeText(lastLink.url); toast('Link kopiert'); } catch {
       root.querySelector('[data-verleih-link]')?.select();
