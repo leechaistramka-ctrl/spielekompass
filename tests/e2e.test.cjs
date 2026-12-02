@@ -120,7 +120,13 @@ async function newPage(browser, opts = {}) {
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && page.errors.push(m.text()));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const url = m.location()?.url || '';
+    // Erwartet: Der Stand der Cover-Action (status.json) gibt es erst, wenn sie einmal gelaufen ist.
+    if (/\/verleih\/[\w-]+\/status\.json/.test(url) && /404/.test(m.text())) return;
+    page.errors.push(m.text() + (url ? ` [${url}]` : ''));
+  });
   await page.goto(BASE);
   await page.waitForSelector('.view');
   return { ctx, page };
@@ -1751,11 +1757,27 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     const covers = gh.commits[0].paths.filter((x) => /^verleih\/[\w-]+\/[\w-]{16}\.txt$/.test(x));
     assert(gh.commits.length === 1 && covers.length === 3, 'Cover falsch hochgeladen: ' + JSON.stringify(gh.commits));
     assert(covers.every((x) => gh.files.get(x).startsWith('SK1B.')), 'Cover nicht verschlüsselt');
+    // Was der Browser nicht holen konnte, geht als verschlüsselter Auftrag an die GitHub-Action (nur das gesperrte Bild).
+    const auftragPath = gh.commits[0].paths.find((x) => x.endsWith('/auftrag.txt'));
+    assert(auftragPath && gh.files.get(auftragPath).startsWith('SK1.') && !gh.files.get(auftragPath).includes('gesperrt'), 'Auftrag fehlt oder ist lesbar');
+    const linkKey = /#k\.[\w-]+\.([\w-]+)\./.exec(url)[1];
+    const auftrag = await p.evaluate(async ([t, k]) => (await import('./js/components/verleih-github.js')).unseal(t, k), [gh.files.get(auftragPath), linkKey]);
+    assert(auftrag.jobs.length === 1 && auftrag.jobs[0].url === 'https://gesperrt.example/b.jpg', 'Auftrag falsch: ' + JSON.stringify(auftrag));
+    await p.waitForSelector('[data-cover-state]:has-text("GitHub holt gerade 1 Cover")');
     // Noch einmal aktualisieren: vorhandene Cover werden nicht erneut hochgeladen.
     await p.click('[data-g-form="verleih"] [type="submit"]');
     for (let i = 0; i < 50 && gh.commits.length < 2; i++) await p.waitForTimeout(100);
-    assert(gh.commits.length === 2 && gh.commits[1].paths.length === 1, 'Cover doppelt hochgeladen: ' + JSON.stringify(gh.commits[1]));
+    assert(gh.commits.length === 2 && !gh.commits[1].paths.some((x) => /\/[\w-]{16}\.txt$/.test(x)), 'Cover doppelt hochgeladen: ' + JSON.stringify(gh.commits[1]));
     await p.waitForSelector('[data-verleih-link]');
+    // Die Action meldet: Geheimnis fehlt → Anleitung zum Einrichten erscheint.
+    const statusPath = auftragPath.replace('auftrag.txt', 'status.json');
+    gh.files.set(statusPath, JSON.stringify({ stand: 'kein-schluessel', at: '2999-01-01T00:00:00Z' }));
+    await p.reload();
+    await p.waitForSelector('[data-cover-state] .cover-setup[open]');
+    assert((await p.textContent('[data-cover-state]')).includes('VERLEIH_SCHLUESSEL'), 'Anleitung für das Geheimnis fehlt');
+    gh.files.set(statusPath, JSON.stringify({ stand: 'fertig', fertig: 3, alle: 4, fehlt: 1, at: '2999-01-01T00:00:00Z' }));
+    await p.reload();
+    await p.waitForSelector('[data-cover-state]:has-text("Cover: 3 von 4 bereit")');
 
     imgs.length = 0;
     const g = await c.newPage();
@@ -1884,6 +1906,42 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     const evil = Buffer.from('../../boese/x').toString('base64url');
     const parsed = await g.evaluate(async (h) => (await import('./js/components/verleih-github.js')).parseShortHash(h), 'k.ZyXwVuTsRqPo.' + 'A'.repeat(43) + '.' + evil);
     assert(parsed && !parsed.repo, 'Manipulierte Quelle durchgelassen');
+    await c.close();
+  });
+
+  await test('Cover-Action (tools/verleih-cover.mjs): Auftrag entschlüsseln, Bild holen, verkleinern, verschlüsseln', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const key = 'Q'.repeat(42) + 'A';
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'verleih-'));
+    const id = 'TeStKeNnUnG1';
+    fs.mkdirSync(path.join(dir, id));
+    const sealed = await p.evaluate(async ([k, base]) => (await import('./js/components/verleih-github.js')).seal({ v: 1, jobs: [
+      { name: 'AAAAAAAAAAAAAAAA', url: base + 'assets/brand/panorama.jpg' },
+      { name: 'BBBBBBBBBBBBBBBB', url: base + 'gibt-es-nicht.jpg' },
+      { name: '../boese/xxxxxxx', url: base + 'assets/brand/panorama.jpg' },
+    ] }, k), [key, BASE]);
+    fs.writeFileSync(path.join(dir, id, 'auftrag.txt'), sealed);
+    // Asynchron starten: Der Test-Server läuft in diesem Prozess und muss die Bilder ausliefern können.
+    const run = (env) => new Promise((resolve, reject) => require('child_process').execFile('node', [path.join(__dirname, '../tools/verleih-cover.mjs'), dir],
+      { env: { ...process.env, VERLEIH_ERLAUBE_HTTP: '1', ...env } }, (err, out) => (err ? reject(err) : resolve(String(out)))));
+    const status = () => JSON.parse(fs.readFileSync(path.join(dir, id, 'status.json'), 'utf8'));
+    await run({ VERLEIH_SCHLUESSEL: '' });
+    assert(status().stand === 'kein-schluessel', 'Fehlendes Geheimnis nicht gemeldet');
+    await run({ VERLEIH_SCHLUESSEL: 'Z'.repeat(42) + 'A' });
+    assert(status().stand === 'schluessel-falsch', 'Falsches Geheimnis nicht gemeldet');
+    const log = await run({ VERLEIH_SCHLUESSEL: key });
+    const st = status();
+    assert(st.stand === 'fertig' && st.fertig === 1 && st.alle === 2 && st.fehlt === 1, 'Stand falsch: ' + JSON.stringify(st));
+    assert(!log.includes('panorama') && !log.includes('localhost'), 'Protokoll verrät Adressen: ' + log);
+    assert(!fs.existsSync(path.join(dir, 'boese')), 'Manipulierter Name durchgelassen');
+    const cover = fs.readFileSync(path.join(dir, id, 'AAAAAAAAAAAAAAAA.txt'), 'utf8');
+    const size = await p.evaluate(async ([t, k]) => {
+      const bytes = await (await import('./js/components/verleih-github.js')).unsealBytes(t, k);
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+      return [bmp.width, bmp.height, bytes.length];
+    }, [cover, key]);
+    assert(Math.max(size[0], size[1]) === 400 && size[2] < 80000, 'Cover nicht verkleinert: ' + size.join('×'));
+    fs.rmSync(dir, { recursive: true, force: true });
     await c.close();
   });
 

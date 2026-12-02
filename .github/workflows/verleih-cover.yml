@@ -1,0 +1,47 @@
+# Spielekompass: Cover für den kurzen Verleih-Link holen.
+# Startet, wenn die App beim „Link aktualisieren“ einen neuen Auftrag (verleih/<Kennung>/auftrag.txt) ablegt.
+# Braucht das Geheimnis VERLEIH_SCHLUESSEL (Repo → Settings → Secrets and variables → Actions); die App zeigt es zum Kopieren an.
+# Im Protokoll stehen nur Zahlen, keine Adressen oder Spieltitel.
+name: Verleih-Cover
+
+on:
+  push:
+    paths:
+      - 'verleih/**/auftrag.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: verleih-cover
+  cancel-in-progress: false
+
+jobs:
+  cover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: ImageMagick bereitstellen
+        run: command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+      - name: Cover holen, verkleinern und verschlüsseln
+        env:
+          VERLEIH_SCHLUESSEL: ${{ secrets.VERLEIH_SCHLUESSEL }}
+        run: node tools/verleih-cover.mjs verleih
+      - name: Ins Repo legen
+        run: |
+          git config user.name "Spielekompass"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add verleih
+          if git diff --cached --quiet; then echo "Nichts Neues."; exit 0; fi
+          git commit -q -m "Verleih-Cover ergänzt (Spielekompass)"
+          for i in 1 2 3 4; do
+            git push -q && exit 0
+            sleep $((i * 5))
+            git pull -q --rebase
+          done
+          exit 1

@@ -135,7 +135,10 @@ export const datenschutz = {
           (raw.githubusercontent.com), damit Gäste immer den neuesten Stand sehen; dabei sieht GitHub die IP-Adresse der Gäste. Repo und Zweig stehen dafür im Link.
           Ist GitHub nicht erreichbar, kommt die Datei von deiner Website (der Webhoster baut sie aus dem Repo).
           Ebenso legt die App die Cover der Spiele ab: Bilder mit einer Web-Adresse (meist von BoardGameGeek) lädt sie auf dein Gerät, verkleinert sie auf 400 Pixel,
-          verschlüsselt sie mit demselben Schlüssel und legt sie unter verleih/ in dein Repo. Deine eigenen Fotos werden nie hochgeladen. Gäste laden die Cover so nur aus deinem Repo,
+          verschlüsselt sie mit demselben Schlüssel und legt sie unter verleih/ in dein Repo. Erlaubt ein Bildserver deinem Gerät das Kopieren nicht (z. B. BoardGameGeek),
+          legt die App einen verschlüsselten Auftrag mit den Bildadressen ins Repo; ein automatischer Ablauf in deinem Repo (GitHub Actions) holt die Bilder dann von GitHub aus,
+          verkleinert und verschlüsselt sie. Dafür hinterlegst du den Schlüssel aus dem Link einmal als Geheimnis (VERLEIH_SCHLUESSEL) bei GitHub. Im öffentlichen Protokoll des Ablaufs
+          stehen nur Zahlen. Deine eigenen Fotos werden nie hochgeladen. Gäste laden die Cover so nur aus deinem Repo,
           nicht von BoardGameGeek oder anderen Seiten. Die Cover gehören in der Regel den Verlagen; sie sind nur mit dem Link lesbar.
           Der Schlüssel zum Entschlüsseln steht nur im Link, im Teil hinter „#“, den der Browser nicht an den Webhoster schickt. GitHub und der Webhoster sehen nur unlesbare Daten,
           dazu die IP-Adresse deines Geräts beim Hochladen bzw. die der Gäste beim Abrufen. Der GitHub-Schlüssel bleibt nur auf diesem Gerät und ist nicht Teil von Sicherungen.
