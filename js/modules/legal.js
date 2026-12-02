@@ -134,14 +134,18 @@ export const datenschutz = {
           mit deinem GitHub-Schlüssel in dein eigenes GitHub-Repo (GitHub Inc., USA; Datenschutz: docs.github.com/site-policy). Die Gast-Seite holt die verschlüsselte Datei von dort
           (raw.githubusercontent.com), damit Gäste immer den neuesten Stand sehen; dabei sieht GitHub die IP-Adresse der Gäste. Repo und Zweig stehen dafür im Link.
           Ist GitHub nicht erreichbar, kommt die Datei von deiner Website (der Webhoster baut sie aus dem Repo).
+          Ebenso legt die App die Cover der Spiele ab: Bilder mit einer Web-Adresse (meist von BoardGameGeek) lädt sie auf dein Gerät, verkleinert sie auf 400 Pixel,
+          verschlüsselt sie mit demselben Schlüssel und legt sie unter verleih/ in dein Repo. Deine eigenen Fotos werden nie hochgeladen. Gäste laden die Cover so nur aus deinem Repo,
+          nicht von BoardGameGeek oder anderen Seiten. Die Cover gehören in der Regel den Verlagen; sie sind nur mit dem Link lesbar.
           Der Schlüssel zum Entschlüsseln steht nur im Link, im Teil hinter „#“, den der Browser nicht an den Webhoster schickt. GitHub und der Webhoster sehen nur unlesbare Daten,
           dazu die IP-Adresse deines Geräts beim Hochladen bzw. die der Gäste beim Abrufen. Der GitHub-Schlüssel bleibt nur auf diesem Gerät und ist nicht Teil von Sicherungen.
           Ohne GitHub gibt es den langen Link: Dann steckt die Momentaufnahme (ohne Beschreibungen) ganz im Link und liegt auf keinem Server.
           Wer den Link hat, kann die Kartei lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
           <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
           (für die nächste Anfrage) und die im Ausleihkorb gemerkten Spiele auf dem eigenen Gerät und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
-          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Die Bilder lädt der Browser der Person, die den Link öffnet, direkt von der jeweiligen Webseite, meist von
-          BoardGameGeek (BoardGameGeek, LLC, USA); dabei werden technisch bedingt ihre IP-Adresse und Browserangaben übertragen, aber keine Herkunftsseite. Die Seite weist unten darauf hin. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
+          SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Beim kurzen Link kommen die Cover verschlüsselt aus deinem Repo (siehe oben). Nur beim langen Link
+          lädt der Browser der Person, die den Link öffnet, die Bilder direkt von der jeweiligen Webseite, meist von BoardGameGeek (BoardGameGeek, LLC, USA); dabei werden technisch bedingt
+          ihre IP-Adresse und Browserangaben übertragen, aber keine Herkunftsseite. Erklärvideos, YouTube-Suche und Quellen öffnen sich erst beim Antippen. Die Seite erklärt das unten in einfachen Worten. Übernimmst du die Anfrage, speichert der Spielekompass Name und Zeitraum als Verleih auf deinem Gerät.</p>
 
           <h2>3. Hosting</h2>
           <p>Die Anwendung wird bei folgendem Anbieter mit Sitz in der Europäischen Union bereitgestellt:</p>

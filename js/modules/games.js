@@ -17,7 +17,7 @@ import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
-import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
+import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath, imageUrl } from '../components/verleih.js';
 import {
   getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLiveRaw, linkIdentity, shortHash, GH_TOKEN_URL,
 } from '../components/verleih-github.js';
@@ -359,7 +359,7 @@ function verleihPanelHTML(store) {
   const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
-    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen, Erklärvideo und Quellen, dazu ein Schachtelbild aus dem Web und ob das Spiel frei ist.
+    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen, Erklärvideo und Quellen, dazu das Cover (verkleinert und verschlüsselt in deinem Repo, nie deine eigenen Fotos) und ob das Spiel frei ist.
       Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
     ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
@@ -605,10 +605,14 @@ export function mountConnections(root, store) {
         } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
         btn.querySelector('span').textContent = 'Wird hochgeladen …';
         const { data, count } = shareData(store, { titel: v.titel, kontakt: v.kontakt, kurz: false });
-        const res = await publishShort(data);
+        // Cover aus dem Web verkleinert und verschlüsselt mit hochladen (nur neue; eigene Fotos nie).
+        const res = await publishShort(data, {
+          imageUrl,
+          onProgress: (done, all) => { btn.querySelector('span').textContent = `Cover vorbereiten … ${done}/${all}`; },
+        });
         liveState = 'pruefen';
         redrawVerleih(root, store);
-        toast(`Verleih-Link aktualisiert – ${plural(count, 'Spiel', 'Spiele')}`);
+        toast(`Verleih-Link aktualisiert – ${plural(count, 'Spiel', 'Spiele')}${res.missing ? ` · ${plural(res.missing, 'Cover ließ', 'Cover ließen')} sich nicht übernehmen` : ''}`);
         watchLive(root, store, res.content);
       } catch (err) { toast(err.message, 'danger'); redrawVerleih(root, store); }
       return;

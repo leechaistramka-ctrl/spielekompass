@@ -151,7 +151,9 @@ export function rowToGame(r) {
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
     category: category || '', mechanics: Array.isArray(mechanics) ? mechanics : [], competences: Array.isArray(competences) ? competences : [],
     status: lent ? 'verliehen' : 'frei', bis: bis || '', playersBest: playersBest || '', year: year || null, bggId: bggId || null,
-    image: imageUrl(img),
+    // Ab 1.15.0 beim kurzen Link: „@<Name>“ = verschlüsseltes Cover im Repo (lädt leihen.js), sonst Web-Adresse.
+    image: /^@[\w-]{16}$/.test(String(img || '')) ? '' : imageUrl(img),
+    cover: /^@[\w-]{16}$/.test(String(img || '')) ? String(img).slice(1) : '',
     publisher: String(publisher || ''), description: String(description || ''), pedagogy: String(pedagogy || ''),
     weight: Number(weight) > 0 && Number(weight) <= 5 ? Number(weight) : null,
     videoUrl: httpsUrl(videoUrl), videoChannel: String(videoChannel || ''),
