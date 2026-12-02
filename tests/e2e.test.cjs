@@ -1777,7 +1777,10 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert((await p.textContent('[data-cover-state]')).includes('VERLEIH_SCHLUESSEL'), 'Anleitung für das Geheimnis fehlt');
     gh.files.set(statusPath, JSON.stringify({ stand: 'fertig', fertig: 3, alle: 4, fehlt: 1, at: '2999-01-01T00:00:00Z' }));
     await p.reload();
-    await p.waitForSelector('[data-cover-state]:has-text("Cover: 3 von 4 bereit")');
+    // Zählt Spiele, nicht Aufträge: 6 Spiele, 2 ohne Bild aus dem Web (unsichere Adresse, eigenes Foto), 1 Bild nicht ladbar.
+    await p.waitForSelector('[data-cover-state]:has-text("Cover für 3 von 6 Spielen bereit")');
+    const ohne = await p.textContent('[data-cover-ohne]');
+    assert(ohne.includes('„Eigenes Foto“ (nur eigenes Foto') && ohne.includes('„Unsicher“ (noch kein Bild aus dem Web)'), 'Spiele ohne Cover nicht genannt: ' + ohne);
 
     imgs.length = 0;
     const g = await c.newPage();
