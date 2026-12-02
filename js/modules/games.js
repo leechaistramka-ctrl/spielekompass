@@ -17,7 +17,10 @@ import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
-import { getVerleih, setVerleih, buildShareLink, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
+import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
+import {
+  getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLive, linkIdentity, shortHash, GH_TOKEN_URL,
+} from '../components/verleih-github.js';
 
 const status = (g) => g.recognition?.status || 'open';
 const isBusy = (g) => ['queued', 'running'].includes(status(g));
@@ -299,43 +302,99 @@ function claudePanelHTML() {
   </div>`;
 }
 
-// Zuletzt erzeugter Verleih-Link (nur solange die App offen ist; er lässt sich jederzeit neu erzeugen).
+// Zuletzt erzeugter langer Verleih-Link (nur solange die App offen ist).
 let lastLink = null;
+// Stand des kurzen Links auf der Website: '' | 'pruefen' | 'bereit' | 'wartet'
+let liveState = '';
+
+/** Der kurze Link (bleibt immer gleich), sobald er einmal hochgeladen wurde. */
+function shortLink() {
+  const g = getGithub();
+  if (!g.at || !g.id || !g.key) return '';
+  return `${new URL('leihen.html', location.href.split('#')[0]).href}#${shortHash({ id: g.id, key: g.key })}`;
+}
+
+const when = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+function liveHTML() {
+  if (liveState === 'pruefen') return `<p class="small live-state" data-live><span class="spinner" aria-hidden="true"></span> Deine Website wird gerade aktualisiert. Das dauert meist ein bis zwei Minuten …</p>`;
+  if (liveState === 'bereit') return `<p class="small live-state is-on" data-live>${icon('check')} Auf der Website bereit. Gäste sehen jetzt den neuen Stand.</p>`;
+  if (liveState === 'wartet') return `<p class="small live-state" data-live>${icon('info')} Die Website zeigt noch den alten Stand. Meist hilft es, ein paar Minuten zu warten. Bleibt es so, wird die Website vermutlich nicht aus diesem GitHub-Repo gebaut.</p>`;
+  return '<p class="small live-state" data-live hidden></p>';
+}
+
+function githubSetupHTML() {
+  return `<div class="verleih-setup">
+    <p class="small"><strong>Einmalig einrichten: kurzer Link über GitHub.</strong> <span class="muted">Die App legt deine Kartei verschlüsselt in dein GitHub-Repo, deine Website liefert sie aus. Lesen kann sie nur, wer den Link hat.</span></p>
+    <ol class="small setup-steps">
+      <li><a href="${GH_TOKEN_URL}" target="_blank" rel="noopener noreferrer">Neuen GitHub-Schlüssel anlegen</a> (bei GitHub angemeldet sein).</li>
+      <li>Name: „Spielekompass Verleih“. Ablaufdatum: am besten 1 Jahr.</li>
+      <li>„Repository access“: <strong>Only select repositories</strong> → dein Spielekompass-Repo.</li>
+      <li>„Permissions“ → „Repository permissions“ → <strong>Contents: Read and write</strong>. Sonst nichts.</li>
+      <li>„Generate token“ tippen, den Schlüssel kopieren (beginnt mit „github_pat_“) und hier einfügen.</li>
+    </ol>
+    <form class="api-form" data-g-form="github">
+      <label class="visually-hidden" for="github-token">GitHub-Schlüssel</label>
+      <input id="github-token" type="password" name="token" placeholder="github_pat_…" autocomplete="off" spellcheck="false" required>
+      <button type="submit" class="btn btn-primary">${icon('check')}<span>Verbinden</span></button>
+    </form>
+    <details class="small verleih-more"><summary>Repo selbst angeben</summary>
+      <p class="muted">Nur nötig, wenn der Schlüssel mehrere Repos ändern darf. Form: name/repo.</p>
+      <input type="text" name="repo" id="github-repo" placeholder="name/spielekompass" autocomplete="off" spellcheck="false" aria-label="GitHub-Repo">
+    </details>
+    <p class="hint small">Der Schlüssel bleibt nur auf diesem Gerät und steht in keiner Sicherung. Er darf nur Dateien in diesem einen Repo ändern.</p>
+  </div>`;
+}
 
 function verleihPanelHTML(store) {
   const v = getVerleih();
+  const gh = getGithub();
+  const connected = hasGithub();
   const n = shareableGames(store).length;
   const noImg = shareableGames(store).filter((g) => !imagePath(g)).length;
+  const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
-    <p class="muted small">Ein Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Er zeigt den Stand von dem Moment, in dem du ihn erzeugst, auch welche Spiele gerade verliehen sind.
-      In der Übersicht sehen Gäste Titel, Spielerzahl, Dauer, Alter, Einordnung und ein Schachtelbild aus dem Web (meist von BoardGameGeek). Tippen sie ein Spiel an, sehen sie die ganze Info: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechaniken, Komplexität, Erweiterungen und Erklärvideo. Deine eigenen Fotos passen nicht in einen Link; Spiele ohne Bild zeigen ihre Anfangsbuchstaben. Nicht dabei: eigene Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Es gibt keinen Server: Alles steckt im Link selbst.</p>
-    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Erzeugen selbst.' : ''}</span></p>
+    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen und Erklärvideo, dazu ein Schachtelbild aus dem Web und ob das Spiel frei ist.
+      Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
+    ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
+    ${connected ? `<p class="api-state is-on">${icon('check')}<span>GitHub verbunden: ${esc(gh.repo)}</span></p>` : githubSetupHTML()}
     <form class="verleih-form" data-g-form="verleih">
       <div class="form-grid">
         <div class="field"><label for="verleih-titel">Überschrift für Gäste</label>
           <input id="verleih-titel" name="titel" type="text" maxlength="60" value="${esc(v.titel || '')}" placeholder="z. B. Spiele von Anna" autocomplete="off"></div>
         <div class="field"><label for="verleih-kontakt">Anfragen an</label>
           <input id="verleih-kontakt" name="kontakt" type="text" maxlength="100" value="${esc(v.kontakt || '')}" placeholder="Handynummer oder E-Mail (optional)" autocomplete="off">
-          <p class="hint">Steht dann im Link. Damit gehen Nachrichten direkt an dich.</p></div>
+          <p class="hint">Sehen nur Gäste mit dem Link. Damit gehen Nachrichten direkt an dich.</p></div>
       </div>
-      <label class="verleih-kurz"><input type="checkbox" name="kurz" value="1" ${v.kurz ? 'checked' : ''}><span>Kurzer Link ohne Beschreibungen <span class="muted small">(nur nötig, wenn ein Programm den langen Link abschneidet)</span></span></label>
-      <div class="btn-row"><button type="submit" class="btn btn-primary" ${n ? '' : 'disabled'}>${icon('send')}<span>${lastLink ? 'Neuen Link erzeugen' : 'Verleih-Link erzeugen'}</span></button></div>
+      <div class="btn-row"><button type="submit" class="btn btn-primary" ${n && connected ? '' : 'disabled'}>${icon('send')}<span>${link ? 'Link aktualisieren' : 'Kurzen Link erstellen'}</span></button></div>
     </form>
-    ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link>
+    ${link ? `<div class="share-link"><label class="visually-hidden" for="verleih-link">Verleih-Link</label><input id="verleih-link" type="text" readonly value="${esc(link)}" data-verleih-link>
         <button type="button" class="btn btn-primary" data-g="verleih-copy">${icon('copy')}<span>Kopieren</span></button></div>
-      <p class="small muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · ${lastLink.kurz ? 'ohne Beschreibungen' : 'mit allen Infos'} · Stand heute · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>
+      <p class="small muted" data-verleih-stand>Zuletzt aktualisiert: ${esc(when(gh.at))} · ${esc(plural(n, 'Spiel', 'Spiele'))}</p>
+      ${liveHTML()}
       <div class="btn-row">
         ${navigator.share ? `<button type="button" class="btn btn-ghost" data-g="verleih-share">${icon('share')}<span>Teilen …</span></button>` : ''}
-        <a class="btn btn-ghost" href="${esc(lastLink.url)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
+        <a class="btn btn-ghost" href="${esc(link)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
       </div>` : ''}
+    ${connected ? `<p class="small"><button type="button" class="btn btn-quiet btn-small" data-g="github-remove">${icon('trash')}<span>GitHub-Schlüssel entfernen</span></button></p>` : ''}
+    <details class="small verleih-more verleih-lang"><summary>Ohne GitHub: langer Link</summary>
+      <p class="muted">Notlösung: Die ganze Kartei steckt im Link selbst. Ohne Beschreibungen hat er bei 100 Spielen etwa 5.000 bis 9.000 Zeichen, manche Programme schneiden das ab.</p>
+      <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-lang" ${n ? '' : 'disabled'}>${icon('send')}<span>Langen Link erzeugen</span></button></div>
+      ${lastLink ? `<div class="share-link"><label class="visually-hidden" for="verleih-link-lang">Langer Verleih-Link</label><input id="verleih-link-lang" type="text" readonly value="${esc(lastLink.url)}" data-verleih-link-lang>
+        <button type="button" class="btn btn-ghost" data-g="verleih-copy-lang">${icon('copy')}<span>Kopieren</span></button></div>
+        <p class="muted">${esc(plural(lastLink.count, 'Spiel', 'Spiele'))}, davon ${esc(String(lastLink.images))} mit Bild · ${esc(String(Math.round(lastLink.url.length / 100) / 10).replace('.', ','))} Tsd. Zeichen</p>` : ''}
+    </details>
     <h4 class="field-label">Anfrage bekommen?</h4>
     <p class="muted small">Tippe den Link in der Nachricht an. Öffnet er sich nicht in dieser App, kopiere die ganze Nachricht und tippe hier auf „Anfrage übernehmen“.</p>
     <div class="btn-row">
       ${canReadClipboard() ? `<button type="button" class="btn btn-ghost" data-g="anfrage-paste">${icon('upload')}<span>Anfrage übernehmen</span></button>` : ''}
     </div>
-    <details class="small verleih-more" ${canReadClipboard() ? '' : 'open'}><summary>Nachricht von Hand einfügen</summary>
+    <details class="small verleih-more anfrage-more" ${canReadClipboard() ? '' : 'open'}><summary>Nachricht von Hand einfügen</summary>
       <form class="api-form" data-g-form="anfrage">
         <label class="visually-hidden" for="anfrage-text">Nachricht mit der Anfrage</label>
         <textarea id="anfrage-text" name="text" rows="3" placeholder="Nachricht hier einfügen"></textarea>
@@ -532,7 +591,7 @@ export function mountConnections(root, store) {
     if (e.target.dataset.gForm === 'verleih') {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim(), kurz: fd.get('kurz') === '1' });
+      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim() });
       const btn = e.target.querySelector('[type="submit"]');
       btn.disabled = true;
       try {
@@ -540,9 +599,27 @@ export function mountConnections(root, store) {
         try {
           await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
         } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
-        lastLink = await buildShareLink(store, v);
-        root.querySelector('#verbindung-verleih').outerHTML = verleihPanelHTML(store);
-        toast(`Verleih-Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
+        btn.querySelector('span').textContent = 'Wird hochgeladen …';
+        const { data, count } = shareData(store, v);
+        const res = await publishShort(data);
+        liveState = 'pruefen';
+        redrawVerleih(root, store);
+        toast(`Verleih-Link aktualisiert – ${plural(count, 'Spiel', 'Spiele')}`);
+        watchLive(root, store, res.content);
+      } catch (err) { toast(err.message, 'danger'); redrawVerleih(root, store); }
+      return;
+    }
+    if (e.target.dataset.gForm === 'github') {
+      e.preventDefault();
+      const token = String(new FormData(e.target).get('token') || '').trim();
+      if (!looksLikeToken(token)) { toast('Das sieht nicht wie ein GitHub-Schlüssel aus (beginnt mit „github_pat_“).', 'danger'); return; }
+      const repo = String(root.querySelector('#github-repo')?.value || '').trim();
+      const btn = e.target.querySelector('[type="submit"]');
+      btn.disabled = true;
+      try {
+        const r = await connectGithub(token, repo);
+        redrawVerleih(root, store);
+        toast(`GitHub verbunden: ${r.repo}`);
       } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
       return;
     }
@@ -583,7 +660,7 @@ export function mountConnections(root, store) {
       toast(n ? `${plural(n, 'Spiel wird', 'Spiele werden')} mit BoardGameGeek abgeglichen` : 'Kein Spiel mit Titel zum Abgleichen');
     }
     if (a === 'api-remove') { setApiKey(''); redraw(); toast('Schlüssel entfernt'); }
-    if (a.startsWith('verleih-') || a === 'anfrage-paste') await verleihAction(root, store, a);
+    if (a.startsWith('verleih-') || a === 'anfrage-paste' || a === 'github-remove') await verleihAction(root, store, a);
   });
 }
 
@@ -597,6 +674,30 @@ export function redrawConnections(root, store) {
 function goToSettings(target) {
   try { sessionStorage.setItem(GOTO_KEY, target); } catch { /* privater Modus */ }
   navigate('settings');
+}
+
+function redrawVerleih(root, store) {
+  const b = root.querySelector('#verbindung-verleih');
+  if (b) b.outerHTML = verleihPanelHTML(store);
+}
+
+/** Nach dem Hochladen: prüfen, bis die Website die neue Fassung ausliefert (höchstens etwa 5 Minuten). */
+let liveTimer = null;
+function watchLive(root, store, content) {
+  clearTimeout(liveTimer);
+  const { id } = linkIdentity();
+  const started = Date.now();
+  const show = () => {
+    // Der Block kann inzwischen neu gezeichnet worden sein (z. B. in den Einstellungen): immer das aktuelle Element nehmen.
+    const el = document.querySelector('#verbindung-verleih [data-live]');
+    if (el) el.outerHTML = liveHTML();
+  };
+  const tick = async () => {
+    if (await isLive(content, id)) { liveState = 'bereit'; show(); return; }
+    if (Date.now() - started > 5 * 60 * 1000) { liveState = 'wartet'; show(); return; }
+    liveTimer = setTimeout(tick, 10000);
+  };
+  liveTimer = setTimeout(tick, 3000);
 }
 
 /** Springt zum Block „Verleih-Link“ (Einstellungen → Verbindungen) und hebt ihn kurz hervor. */
@@ -616,18 +717,32 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 async function verleihAction(root, store, a) {
   if (a === 'verleih-bilder') {
     await openImagesBatchDialog(store);
-    const b = root.querySelector('#verbindung-verleih');
-    if (b) b.outerHTML = verleihPanelHTML(store);
+    redrawVerleih(root, store);
     return;
   }
-  if (a === 'verleih-copy' && lastLink) {
-    try { await navigator.clipboard.writeText(lastLink.url); toast('Link kopiert'); } catch {
-      root.querySelector('[data-verleih-link]')?.select();
+  const copy = async (url, sel) => {
+    try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch {
+      root.querySelector(sel)?.select();
       toast('Link markiert – jetzt kopieren', 'info');
     }
+  };
+  if (a === 'verleih-copy' && shortLink()) await copy(shortLink(), '[data-verleih-link]');
+  if (a === 'verleih-copy-lang' && lastLink) await copy(lastLink.url, '[data-verleih-link-lang]');
+  if (a === 'verleih-share' && shortLink()) {
+    try { await navigator.share({ title: getVerleih().titel || 'Meine Spiele', text: 'Hier kannst du meine Spiele ansehen und eine Ausleihe anfragen:', url: shortLink() }); } catch { /* abgebrochen */ }
   }
-  if (a === 'verleih-share' && lastLink) {
-    try { await navigator.share({ title: getVerleih().titel || 'Meine Spiele', text: 'Hier kannst du meine Spiele ansehen und eine Ausleihe anfragen:', url: lastLink.url }); } catch { /* abgebrochen */ }
+  if (a === 'verleih-lang') {
+    lastLink = await buildShareLink(store, { ...getVerleih(), kurz: true });
+    redrawVerleih(root, store);
+    const d = root.querySelector('.verleih-lang');
+    if (d) d.open = true;
+    toast(`Langer Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
+  }
+  if (a === 'github-remove') {
+    if (!await confirmDialog({ title: 'GitHub-Schlüssel entfernen?', message: 'Der verschickte Link funktioniert weiter, zeigt aber den letzten Stand. Zum Aktualisieren verbindest du GitHub wieder; der Link bleibt derselbe.', confirmLabel: 'Entfernen' })) return;
+    disconnectGithub();
+    redrawVerleih(root, store);
+    toast('Schlüssel entfernt');
   }
   if (a === 'anfrage-paste') {
     let text = '';

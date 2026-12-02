@@ -28,6 +28,57 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+/**
+ * GitHub für den kurzen Verleih-Link nachbilden: Repo-Abfrage, Datei lesen/schreiben.
+ * Hochgeladene Dateien liefert danach die „Website“ (BASE/verleih/…) aus, wie nach dem Bauen bei statichost.eu.
+ */
+const VERLEIH_FILES = new Set();
+process.on('exit', () => {
+  for (const f of VERLEIH_FILES) { try { fs.unlinkSync(f); } catch { /* schon weg */ } }
+  try { fs.rmdirSync(path.join(__dirname, '..', 'verleih')); } catch { /* nicht leer oder nicht da */ }
+});
+
+async function mockGithub(ctx) {
+  const state = { files: new Map(), puts: [], auth: [] };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, x-github-api-version', 'access-control-allow-methods': 'GET, PUT', 'content-type': 'application/json' };
+  await ctx.route('https://api.github.com/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    state.auth.push(req.headers().authorization || '');
+    const url = new URL(req.url());
+    const json = (status, body) => route.fulfill({ status, headers: cors, body: JSON.stringify(body) });
+    if (url.pathname === '/user/repos') return json(200, [{ name: 'anderes', full_name: 'test/anderes', permissions: { push: false } }, { name: 'spielekompass', full_name: 'test/spielekompass', permissions: { push: true } }]);
+    if (url.pathname === '/repos/test/spielekompass') return json(200, { full_name: 'test/spielekompass', default_branch: 'main', permissions: { push: true } });
+    const m = /^\/repos\/test\/spielekompass\/contents\/(.+)$/.exec(url.pathname);
+    if (m && req.method() === 'GET') return state.files.has(m[1]) ? json(200, { sha: 'sha-' + m[1] }) : json(404, { message: 'Not Found' });
+    if (m && req.method() === 'PUT') {
+      const body = JSON.parse(req.postData());
+      if (state.files.has(m[1]) && body.sha !== 'sha-' + m[1]) return json(422, { message: '"sha" wasn\'t supplied.' });
+      state.puts.push({ path: m[1], ...body });
+      state.files.set(m[1], Buffer.from(body.content, 'base64').toString('utf8'));
+      return json(200, { content: { path: m[1], sha: 'sha-' + m[1] } });
+    }
+    return json(404, { message: 'Not Found' });
+  });
+  // Die „Website“ ist der Test-Server: Hochgeladenes landet wirklich unter verleih/ (Playwright-Routen greifen
+  // nicht, sobald ein Service Worker die Seite steuert). Am Ende des Laufs wird es wieder gelöscht.
+  const real = new Map();
+  state.files = {
+    has: (k) => real.has(k),
+    get: (k) => real.get(k),
+    values: () => real.values(),
+    get size() { return real.size; },
+    set: (k, v) => {
+      const file = path.join(__dirname, '..', k);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, v);
+      VERLEIH_FILES.add(file);
+      real.set(k, v);
+    },
+  };
+  return state;
+}
+
 async function newPage(browser, opts = {}) {
   const ctx = await browser.newContext({ locale: 'de-DE', viewport: { width: 1180, height: 820 }, hasTouch: true, ...opts });
   const page = await ctx.newPage();
@@ -1404,12 +1455,35 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.evaluate(() => window.scrollTo(0, 0));
     await p.click('[data-s="verleih"]');
     await p.waitForFunction(() => document.activeElement?.id === 'verleih-titel');
+    // Kurzer Link: einmal GitHub verbinden (Schlüssel prüfen, Repo finden), dann verschlüsselt hochladen.
+    const gh = await mockGithub(c);
+    assert(await p.isDisabled('[data-g-form="verleih"] [type="submit"]'), 'Ohne GitHub sollte „Kurzen Link erstellen“ gesperrt sein');
+    await p.fill('#github-token', 'falsch');
+    await p.click('[data-g-form="github"] [type="submit"]');
+    await p.waitForSelector('.toast-danger');
+    const token = 'github_pat_' + 'A1b2'.repeat(10);
+    await p.fill('#github-token', token);
+    await p.click('[data-g-form="github"] [type="submit"]');
+    await p.waitForSelector('#verbindung-verleih .api-state:has-text("test/spielekompass")');
     await p.fill('#verleih-titel', 'Spiele von Anna');
     await p.fill('#verleih-kontakt', '0171 1234567');
     await p.click('[data-g-form="verleih"] [type="submit"]');
+    await p.waitForSelector('[data-verleih-link]');
     const url = await p.inputValue('[data-verleih-link]');
-    assert(url.includes('/leihen.html#z') || url.includes('/leihen.html#j'), 'Link falsch: ' + url);
-    assert(!/GEHEIM|Pandemie/.test(decodeURIComponent(url)), 'Link enthält Klartext oder private Angaben');
+    assert(/\/leihen\.html#k\.[\w-]+\.[\w-]+$/.test(url) && url.length < 160, 'Kein kurzer Link: ' + url);
+    assert(gh.puts.length === 1 && /^verleih\/[\w-]+\.txt$/.test(gh.puts[0].path) && gh.puts[0].branch === 'main', 'Upload falsch: ' + JSON.stringify(gh.puts.map((x) => x.path)));
+    const stored = [...gh.files.values()][0];
+    assert(stored.startsWith('SK1.') && !/GEHEIM|Pandemie|Anna|0171/.test(stored), 'Datei bei GitHub ist nicht verschlüsselt');
+    assert(!url.includes(token) && gh.auth.every((a) => a === 'Bearer ' + token), 'Schlüssel falsch verwendet');
+    await p.waitForSelector('[data-live]:has-text("Auf der Website bereit")', { timeout: 15000 });
+    const backup = await p.evaluate(() => JSON.stringify(window.__leeway.store.exportData()));
+    assert(!backup.includes('github_pat_'), 'GitHub-Schlüssel steht in der Sicherung');
+    // Aktualisieren: gleicher Link, Datei wird überschrieben (mit sha).
+    await p.click('[data-g-form="verleih"] [type="submit"]');
+    for (let i = 0; i < 50 && gh.puts.length < 2; i++) await p.waitForTimeout(100);
+    assert(gh.puts.length === 2 && gh.puts[1].sha && gh.puts[1].path === gh.puts[0].path, 'Aktualisieren überschreibt nicht dieselbe Datei');
+    await p.waitForSelector('[data-verleih-link]');
+    assert((await p.inputValue('[data-verleih-link]')) === url, 'Link hat sich beim Aktualisieren geändert');
 
     const g = await c.newPage();
     const errs = [];
@@ -1496,7 +1570,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.waitForSelector('.sheet-anfrage .due-warn');
     await p.click('dialog[open] [data-close]');
     // Weg 3: von Hand einfügen, fremder Text wird abgewiesen
-    await p.click('.verleih-more summary').catch(() => {});
+    await p.click('.anfrage-more summary').catch(() => {});
     await p.fill('#anfrage-text', 'Hallo, nur eine normale Nachricht');
     await p.click('[data-g-form="anfrage"] [type="submit"]');
     assert((await p.locator('dialog.sheet-anfrage[open]').count()) === 0, 'Fremder Text sollte keine Anfrage öffnen');
@@ -1528,14 +1602,16 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await s.create('games', { title: 'Verlagsbild', bggImage: 'https://verlag.example/azul.jpg', recognition: { status: 'done' } });
       await s.create('games', { title: 'Unsicher', bggImage: 'http://unsicher.example/a.jpg', recognition: { status: 'done' } });
     });
+    await mockGithub(c);
+    await p.evaluate(() => localStorage.setItem('leeway-spielekompass-github', JSON.stringify({ token: 'github_pat_test', repo: 'test/spielekompass', branch: 'main' })));
     await p.goto(BASE + '#/settings');
     await p.reload();
     await p.click('[data-g-form="verleih"] [type="submit"]');
+    await p.waitForSelector('[data-verleih-link]');
     const url = await p.inputValue('[data-verleih-link]');
     assert(bggCalls.length === 1 && bggCalls[0].includes('id=22'), 'Nur das fehlende Bild sollte geholt werden: ' + bggCalls.join(' | '));
     const stored = await p.evaluate(() => window.__leeway.store.list('games').find((g) => g.title === 'Ohne Bild').bggImage);
     assert(stored.includes('__thumb'), 'Vorschaubild nicht gemerkt: ' + stored);
-    assert((await p.textContent('#verbindung-verleih')).includes('davon 3 mit Bild'), 'Anzahl der Bilder fehlt');
 
     const g = await c.newPage();
     await g.goto(url);
@@ -1622,6 +1698,25 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await g.goto(BASE + 'leihen.html#zkaputt');
     await g.waitForSelector('.empty');
     assert((await g.textContent('.empty')).includes('beschädigt'), 'Hinweis fehlt');
+    // Kurzer Link: Datei fehlt (Website noch nicht gebaut) bzw. Schlüssel passt nicht.
+    const gh = await mockGithub(c);
+    await g.goto('about:blank');
+    await g.goto(BASE + 'leihen.html#k.AbCdEfGhIjKl.' + 'x'.repeat(43));
+    await g.waitForSelector('.empty');
+    assert((await g.textContent('.empty')).includes('(noch) nicht'), 'Hinweis auf fehlende Kartei fehlt');
+    const sealed = await g.evaluate(async () => {
+      const m = await import('./js/components/verleih-github.js');
+      const key = 'A'.repeat(43);
+      return m.seal({ v: 1, t: 'X', g: [['abc', 'Spiel']] }, key);
+    });
+    gh.files.set('verleih/AbCdEfGhIjKl.txt', sealed);
+    await g.goto(BASE + 'leihen.html#k.AbCdEfGhIjKl.' + 'B'.repeat(43));
+    await g.reload();
+    await g.waitForSelector('.empty');
+    assert((await g.textContent('.empty')).includes('passt nicht'), 'Falscher Schlüssel nicht erkannt');
+    await g.goto(BASE + 'leihen.html#k.AbCdEfGhIjKl.' + 'A'.repeat(43));
+    await g.reload();
+    await g.waitForSelector('.guest-card:has-text("Spiel")');
     await c.close();
   });
 

@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.13.0 – 02.12.2026
+**Kurzer Verleih-Link.**
+
+- Der Verleih-Link ist jetzt kurz (rund 100 Zeichen) und bleibt immer gleich. Die Kartei liegt verschlüsselt in deinem GitHub-Repo, deine Website liefert sie aus. Den Schlüssel zum Entschlüsseln kennt nur der Link
+- Einmalig einrichten unter Einstellungen → Verbindungen → Verleih-Link: einen fein begrenzten GitHub-Schlüssel anlegen (nur „Contents“ des Spielekompass-Repos) und einfügen. Die App findet das Repo selbst
+- Nach dem Verleihen oder Zurückbekommen: „Link aktualisieren“. Die App zeigt, sobald die Website den neuen Stand ausliefert (meist nach ein bis zwei Minuten)
+- Der lange Link ohne GitHub bleibt als Notlösung unter „Ohne GitHub: langer Link“ (ohne Beschreibungen)
+- Datenschutzerklärung ergänzt
+
 ## 1.12.0 – 02.12.2026
 **Aufgeräumte Startseite und bessere Gast-Seite.**
 

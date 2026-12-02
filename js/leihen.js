@@ -15,7 +15,8 @@ import {
   CATEGORIES, COMPETENCES, TIME_STEPS, categoryLabel, mechanicLabel, competenceLabel,
   playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames,
 } from './components/game-data.js';
-import { readShareLink, encodeAnfrage, anfrageLink, anfrageText, kontaktArt, telDigits } from './components/verleih.js';
+import { readShareLink, karteiFromData, encodeAnfrage, anfrageLink, anfrageText, kontaktArt, telDigits } from './components/verleih.js';
+import { parseShortHash, loadShort } from './components/verleih-github.js';
 
 const ME_KEY = 'leeway-spielekompass-gast';
 const $view = document.getElementById('view');
@@ -153,7 +154,7 @@ function render() {
     </section>
     <div data-results>${resultsHTML()}</div>
     <p class="small muted guest-foot">Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.
-      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${imageHosts().length ? `Die Titelbilder lädt dein Browser direkt von ${esc(imageHosts().join(', '))}; dabei werden deine IP-Adresse und Browserangaben übertragen, aber nicht, von welcher Seite du kommst.` : 'Sie überträgt nichts.'}</p>`;
+      Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${imageHosts().length ? `Die Titelbilder lädt dein Browser direkt von ${esc(imageHosts().join(', '))}; dabei werden deine IP-Adresse und Browserangaben übertragen, aber nicht, von welcher Seite du kommst.` : 'Sie überträgt nichts.'}${kartei.kurz ? ' Die Kartei kommt verschlüsselt von dieser Website und wird erst in deinem Browser mit dem Schlüssel aus dem Link lesbar.' : ''}</p>`;
 }
 
 const refresh = () => {
@@ -388,7 +389,11 @@ $view.addEventListener('click', (e) => {
 async function start() {
   window.__leihen = { games };
   try {
-    kartei = await readShareLink(location.hash);
+    // Kurzer Link (#k.<Kennung>.<Schlüssel>): Kartei verschlüsselt von der Website holen. Sonst steckt sie im Link.
+    const short = parseShortHash(location.hash);
+    if (short) $view.innerHTML = '<p class="muted guest-loading">Kartei wird geladen …</p>';
+    kartei = short ? karteiFromData(await loadShort(short)) : await readShareLink(location.hash);
+    kartei.kurz = !!short;
   } catch (err) {
     $view.innerHTML = emptyStateHTML({ iconName: 'info', title: 'Die Kartei lässt sich nicht öffnen', text: err.message });
     return;

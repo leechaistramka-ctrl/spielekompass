@@ -5,7 +5,7 @@
  * WICHTIG: Nach jeder Änderung an App-Dateien die Versionsnummer in CACHE erhöhen,
  * damit Geräte die neue Fassung laden.
  */
-const CACHE = 'leeway-spielekompass-v1.12.0';
+const CACHE = 'leeway-spielekompass-v1.13.0';
 
 const ASSETS = [
   './',
@@ -34,6 +34,7 @@ const ASSETS = [
   './js/components/play-data.js',
   './js/components/play-ui.js',
   './js/components/verleih.js',
+  './js/components/verleih-github.js',
   './js/modules/index.js',
   './js/modules/games.js',
   './js/modules/abend.js',
@@ -80,6 +81,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Verschlüsselte Karteien für kurze Verleih-Links (verleih/…) immer direkt vom Webserver, nie zwischenspeichern.
+  if (url.pathname.includes('/verleih/')) return;
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {

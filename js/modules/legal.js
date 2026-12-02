@@ -125,12 +125,17 @@ export const datenschutz = {
           (Referrer). Es gelten die Datenschutzhinweise der jeweiligen Seite; bei BoardGameGeek handelt es sich um eine Übermittlung in ein Drittland. Das geschieht nur,
           wenn die Bildadresse aus Claudes Antwort oder aus dem Abgleich mit BoardGameGeek stammt, und nur über https.</p>
 
-          <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link enthält eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
-          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, die Adresse eines Schachtelbilds aus dem Web (meist von BoardGameGeek) sowie die Überschrift und den Kontakt, die du dafür einträgst.
-          Außer beim kurzen Link auch Beschreibung, pädagogischen Einsatz, Verlag, Komplexität, Schlagworte, die realistische Spielzeit, die Adresse des Erklärvideos und deine vorhandenen Erweiterungen.
+          <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link zeigt eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
+          Einordnung, ob ein Spiel gerade verliehen ist und bis wann, die Adresse eines Schachtelbilds aus dem Web (meist von BoardGameGeek), Beschreibung, pädagogischen Einsatz, Verlag,
+          Komplexität, Schlagworte, die realistische Spielzeit, die Adresse des Erklärvideos und deine vorhandenen Erweiterungen sowie die Überschrift und den Kontakt, die du dafür einträgst.
           Deine eigenen Fotos, Notizen, Labels, Namen und die Ausleihliste sind nicht enthalten. Hast du BoardGameGeek verbunden, fragt die App beim Erzeugen fehlende Bildadressen dort ab
-          (übertragen werden nur die Nummern der Spiele bei BoardGameGeek, siehe oben). Diese Angaben stehen im Teil hinter „#“, den der Browser nicht an den Webhoster überträgt; es gibt keinen Server, auf dem sie liegen.
-          Wer den Link hat, kann sie lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
+          (übertragen werden nur die Nummern der Spiele bei BoardGameGeek, siehe oben).</p>
+          <p><strong>Kurzer Verleih-Link über GitHub (nur wenn du ihn einrichtest):</strong> Die App verschlüsselt diese Momentaufnahme auf deinem Gerät (AES-GCM, 256 Bit) und lädt sie
+          mit deinem GitHub-Schlüssel in dein eigenes GitHub-Repo (GitHub Inc., USA; Datenschutz: docs.github.com/site-policy). Von dort baut der Webhoster die Website, die die Datei an Gäste ausliefert.
+          Der Schlüssel zum Entschlüsseln steht nur im Link, im Teil hinter „#“, den der Browser nicht an den Webhoster schickt. GitHub und der Webhoster sehen nur unlesbare Daten,
+          dazu die IP-Adresse deines Geräts beim Hochladen bzw. die der Gäste beim Abrufen. Der GitHub-Schlüssel bleibt nur auf diesem Gerät und ist nicht Teil von Sicherungen.
+          Ohne GitHub gibt es den langen Link: Dann steckt die Momentaufnahme (ohne Beschreibungen) ganz im Link und liegt auf keinem Server.
+          Wer den Link hat, kann die Kartei lesen. Gib ihn deshalb nur an Menschen weiter, die deine Spiele ausleihen dürfen, und trag als Kontakt nur ein, was diese sehen dürfen.</p>
           <p><strong>Ausleihanfragen:</strong> Wer über den Link eine Ausleihe anfragt, gibt Name, Zeitraum und optional eine Nachricht ein. Die Seite speichert nur den Namen
           auf dem eigenen Gerät (für die nächste Anfrage) und überträgt nichts. Die Anfrage verschickt die anfragende Person selbst mit ihrer eigenen App (z. B. WhatsApp,
           SMS oder E-Mail); dafür gelten die Bedingungen des jeweiligen Anbieters. Die Bilder lädt der Browser der Person, die den Link öffnet, direkt von der jeweiligen Webseite, meist von

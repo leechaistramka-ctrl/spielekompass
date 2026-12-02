@@ -178,12 +178,24 @@ export async function fillShareImages(store, onProgress) {
   return n;
 }
 
-/** Baut den Link für Gäste. Liefert { url, count, images }. */
-export async function buildShareLink(store, { titel = '', kontakt = '', kurz = false } = {}) {
+/** Momentaufnahme für Gäste: { data, count, images }. */
+export function shareData(store, { titel = '', kontakt = '', kurz = false } = {}) {
   const games = shareableGames(store).sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
   const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map((g) => snapshotRow(g, { full: !kurz })) };
+  return { data, count: games.length, images: games.filter((g) => imagePath(g)).length };
+}
+
+/** Langer Link: alles steckt im Link selbst (ohne GitHub). Liefert { url, count, images }. */
+export async function buildShareLink(store, opts = {}) {
+  const { data, count, images } = shareData(store, opts);
   const base = new URL('leihen.html', location.href.split('#')[0]).href;
-  return { url: `${base}#${await pack(data)}`, count: games.length, images: games.filter((g) => imagePath(g)).length, kurz: !!kurz };
+  return { url: `${base}#${await pack(data)}`, count, images, kurz: !!opts.kurz, lang: true };
+}
+
+/** Entpackte Momentaufnahme → Kartei für die Gast-Seite. */
+export function karteiFromData(data) {
+  if (!data || !Array.isArray(data.g)) throw new Error('Dieser Link enthält keine Kartei.');
+  return { titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title) };
 }
 
 /** Liest die Momentaufnahme aus dem „#“-Teil der Gast-Seite. */
@@ -194,8 +206,7 @@ export async function readShareLink(hash) {
   try { data = await unpack(code); } catch (err) {
     throw new Error(/alt/.test(err.message) ? err.message : 'Dieser Link ist beschädigt oder unvollständig. Bitte den ganzen Link öffnen, so wie du ihn bekommen hast.');
   }
-  if (!data || !Array.isArray(data.g)) throw new Error('Dieser Link enthält keine Kartei.');
-  return { titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title) };
+  return karteiFromData(data);
 }
 
 // ---------------------------------------------------------------- Anfrage
