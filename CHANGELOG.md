@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 1.15.3 – 02.12.2026
+- Haben mehrere Spiele dasselbe Cover (z. B. zwei Ausgaben von Thunderstone), steht das unter „Verleih-Link“ mit den Titeln. „Cover der Ausgaben prüfen“ gibt Claude einen Auftrag, für jede Ausgabe das passende Cover und die richtige BoardGameGeek-Nummer zu suchen
+- Die Cover-Action läuft nur noch auf dem Hauptzweig des Repos
+
 ## 1.15.2 – 02.12.2026
 - Die Cover-Meldung zählt jetzt Spiele statt Bilder („Cover für 69 von 70 Spielen bereit“) und nennt die Spiele ohne Cover mit Grund: nur eigenes Foto (wird nie hochgeladen) oder noch kein Bild aus dem Web
 - Der Hinweis „… noch kein Bild aus dem Web“ nennt die betroffenen Spiele
