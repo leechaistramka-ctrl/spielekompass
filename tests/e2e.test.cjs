@@ -94,15 +94,21 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await page.goto(BASE + '#/games');
     await page.setInputFiles('.view-games [data-g="import"]', ws);
     await page.waitForSelector('.game-card[data-id="w1"]');
-    await page.setInputFiles('.view-games [data-g="import"]', kt);
+    // Mit Spielen in der Kartei steht „Kartei einspielen“ in den Einstellungen.
+    await page.goto(BASE + '#/settings');
+    await page.setInputFiles('[data-s="import"]', kt);
+    await page.waitForSelector('.toast:has-text("übernommen")');
+    await page.goto(BASE + '#/games');
     await page.waitForSelector('.game-card[data-id="s1"] .cover.has-image');
     const g = await data(page);
     assert(!g.projects && g.games.length === 2 && !g.plays.length, 'Nur Spiele sollen übernommen werden');
     assert(g.games.find((x) => x.id === 'w1').cover === false, 'Foto ohne Bilddaten sollte entfallen');
     const bad = path.join(dir, 'fremd.json');
     fs.writeFileSync(bad, JSON.stringify({ app: 'etwas-anderes', games: [] }));
-    await page.setInputFiles('.view-games [data-g="import"]', bad);
+    await page.goto(BASE + '#/settings');
+    await page.setInputFiles('[data-s="import"]', bad);
     await page.waitForSelector('.toast-danger:has-text("keine Kartei")');
+    await page.goto(BASE + '#/games');
     await page.evaluate(() => window.__leeway.store.reset());
     await page.waitForSelector('.view-games .empty');
   });
@@ -492,7 +498,10 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     });
 
     await test('Spiele: Kartei mit Fotos exportieren und in leerem Gerät einspielen', async () => {
-      const [dl] = await Promise.all([gp.waitForEvent('download'), gp.click('[data-g="export"]')]);
+      // Kartei sichern steht seit 1.12.0 in den Einstellungen.
+      await gp.goto(BASE + '#/settings');
+      const [dl] = await Promise.all([gp.waitForEvent('download'), gp.click('[data-s="export"]')]);
+      await gp.goto(BASE + '#/games');
       const file = path.join(os.tmpdir(), 'spielekompass-test.json');
       await dl.saveAs(file);
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -503,11 +512,15 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await p2.waitForSelector('.view-games .empty');
       await p2.click('[data-g="sample"]');
       await p2.waitForSelector('.game-card');
-      await p2.setInputFiles('[data-g="import"]', file);
+      await p2.goto(BASE + '#/settings');
+      await p2.setInputFiles('[data-s="import"]', file);
+      await p2.waitForSelector('.toast:has-text("übernommen")');
+      await p2.goto(BASE + '#/games');
       await p2.waitForSelector(`.game-card[data-id="${newId}"] .cover.has-image`);
       const n = await p2.evaluate(() => window.__leeway.store.state.collections.games.length);
       assert(n === 11 + json.games.length, `Nach Import erwartet ${11 + json.games.length}, gefunden ${n}`);
-      await p2.setInputFiles('[data-g="import"]', file);
+      await p2.goto(BASE + '#/settings');
+      await p2.setInputFiles('[data-s="import"]', file);
       await p2.waitForSelector('.toast:has-text("neuesten Stand")');
       assert(p2.errors.length === 0, p2.errors.join(' | '));
       await c2.close();
@@ -891,8 +904,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     });
 
     await test('Kartei-Export enthält Personen, Protokoll und Abende; Sicherung bleibt ohne Schlüssel', async () => {
-      await pp.goto(BASE + '#/games');
-      const [dl] = await Promise.all([pp.waitForEvent('download'), pp.click('[data-g="export"]')]);
+      await pp.goto(BASE + '#/settings');
+      const [dl] = await Promise.all([pp.waitForEvent('download'), pp.click('[data-s="export"]')]);
       const file = path.join(os.tmpdir(), 'spielekompass-spielen.json');
       await dl.saveAs(file);
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -963,7 +976,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     }, [w, h]), 'base64');
 
     await test('Automatisch (Claude API): API-Schlüssel prüfen und nur auf dem Gerät speichern', async () => {
-      await ap.goto(BASE + '#/games');
+      await ap.goto(BASE + '#/settings');
       await ap.waitForSelector('[data-g-form="api"]');
       await ap.fill('#api-key', 'falsch');
       await ap.click('[data-g-form="api"] [type="submit"]');
@@ -974,6 +987,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       assert((await ap.textContent('#verbindung-api .api-state')).includes('…1234'), 'Schlüsselende nicht angezeigt');
       const backup = await ap.evaluate(() => JSON.stringify(window.__leeway.store.exportData()));
       assert(!backup.includes('sk-ant'), 'Schlüssel steht in der Sicherung');
+      await ap.goto(BASE + '#/games');
     });
 
     let autoId;
@@ -1102,7 +1116,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     const addGame = (data) => bp.evaluate((d) => window.__leeway.store.create('games', { mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'open' }, ...d }), data);
 
     await test('BoardGameGeek: App-Schlüssel prüfen, nur auf dem Gerät, nicht in Sicherungen', async () => {
-      await bp.goto(BASE + '#/games');
+      await bp.goto(BASE + '#/settings');
       await bp.waitForSelector('[data-g-form="bgg"]');
       await bp.fill('#bgg-token', 'kurz');
       await bp.click('[data-g-form="bgg"] [type="submit"]');
@@ -1114,6 +1128,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const backup = await bp.evaluate(() => JSON.stringify(window.__leeway.store.exportData()));
       assert(!backup.includes('bgg-test-token'), 'Schlüssel steht in der Sicherung');
       assert(calls.length === 0, 'Ohne Spiele darf nichts abgefragt werden');
+      await bp.goto(BASE + '#/games');
     });
 
     await test('BoardGameGeek: Spiel mit Titel → Suche, Fakten, beste Spielerzahl; Spielart und Kompetenzen per Regeln', async () => {
@@ -1381,12 +1396,14 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await s.create('games', { title: 'Beispiel', sample: true });
     });
     // Auffindbar: Knopf oben in der Kartei und Eintrag in den Einstellungen springen zum Verleih-Link.
+    // Seit 1.12.0 stehen Verbindungen und Verleih-Link in den Einstellungen, nicht mehr unten in der Kartei.
+    assert((await p.locator('.view-games [data-api], .view-games .kartei-panel').count()) === 0, 'Verbindungen stehen noch in der Kartei');
     await p.click('.page-head [data-g="verleih-goto"]');
-    await p.waitForFunction(() => document.activeElement?.id === 'verleih-titel');
+    await p.waitForFunction(() => location.hash === '#/settings' && document.activeElement?.id === 'verleih-titel');
     assert(await p.isVisible('#verbindung-verleih.is-flash'), 'Verleih-Link wird nicht hervorgehoben');
-    await p.goto(BASE + '#/settings');
+    await p.evaluate(() => window.scrollTo(0, 0));
     await p.click('[data-s="verleih"]');
-    await p.waitForFunction(() => location.hash === '#/games' && document.activeElement?.id === 'verleih-titel');
+    await p.waitForFunction(() => document.activeElement?.id === 'verleih-titel');
     await p.fill('#verleih-titel', 'Spiele von Anna');
     await p.fill('#verleih-kontakt', '0171 1234567');
     await p.click('[data-g-form="verleih"] [type="submit"]');
@@ -1404,12 +1421,28 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert((await g.textContent('h1')) === 'Spiele von Anna', 'Überschrift fehlt');
     assert((await g.locator('.guest-card').count()) === 2, 'Anzahl Spiele falsch');
     assert((await g.textContent('.guest-card:has-text("Dixit")')).includes('verliehen bis'), 'Verliehen-Status fehlt');
+    // Blättern in der Detailansicht, ohne zu schließen: Pfeil und Wischen
+    await g.click('.guest-card >> nth=0');
+    const first = await g.textContent('dialog[open] .sheet-head h2');
+    assert((await g.textContent('dialog[open] [data-pager-pos]')) === '1 von 2', 'Position fehlt');
+    await g.click('dialog[open] [data-pager="next"]');
+    const second = await g.textContent('dialog[open] .sheet-head h2');
+    assert(second !== first && (await g.textContent('dialog[open] [data-pager-pos]')) === '2 von 2', 'Blättern geht nicht');
+    await g.keyboard.press('ArrowRight');
+    assert((await g.textContent('dialog[open] .sheet-head h2')) === first, 'Pfeiltaste blättert nicht (rundherum)');
+    await g.click('dialog[open] [data-close]');
+    // Filter ist eingeklappt, Suche bleibt sichtbar.
+    assert(!(await g.isVisible('[data-t="frei"]')) && await g.isVisible('[data-search]'), 'Filter sollte eingeklappt sein');
+    await g.click('[data-fold]');
     await g.click('[data-t="frei"]');
+    assert((await g.textContent('[data-fold]')).includes('1 aktiv'), 'Zahl der aktiven Filter fehlt');
+    await g.click('[data-fold]');
+    assert(!(await g.isVisible('[data-t="frei"]')), 'Filter lässt sich nicht einklappen');
     assert((await g.locator('.guest-card').count()) === 1, 'Filter „Nur freie Spiele“ wirkt nicht');
     await g.click('.guest-card:has-text("Pandemie")');
     // Volle Info in der Detailansicht der Gäste
     const det = await g.textContent('dialog[open]');
-    for (const t of ['BESCHREIBUNG-OK', 'PAEDAGOGIK-OK', 'Z-Man', 'Komplexität 2,4 von 5', 'Auf Messers Schneide', 'Brettspiel-Kanal']) assert(det.includes(t), 'Detail ohne ' + t);
+    for (const t of ['Worum geht es?', 'BESCHREIBUNG-OK', 'Pädagogisch', 'PAEDAGOGIK-OK', 'Z-Man', '2,4 von 5', 'Auf Messers Schneide', 'Brettspiel-Kanal']) assert(det.includes(t), 'Detail ohne ' + t);
     assert(!det.includes('NICHT-DA'), 'Nicht vorhandene Erweiterung angezeigt');
     assert((await g.getAttribute('dialog[open] [data-guest-video]', 'href')) === 'https://www.youtube.com/watch?v=abc', 'Erklärvideo fehlt');
     await g.click('[data-ask]');
@@ -1453,8 +1486,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.click('[data-s="loan-list"]');
     await p.waitForSelector('dialog.sheet-loanlist[open] .loan-row.is-past');
     await p.click('dialog.sheet-loanlist [data-close]');
-    // Pandemie wieder verliehen für Weg 2
-    await p.goto(BASE + '#/games');
+    // Pandemie wieder verliehen für Weg 2 (Anfrage übernehmen steht in den Einstellungen)
+    await p.goto(BASE + '#/settings');
     await p.evaluate(() => { const s = window.__leeway.store; const x = s.list('games').find((y) => y.title === 'Pandemie'); return s.update('games', x.id, { loan: { personId: 'y', name: 'Ben Gast', since: '2099-01-05' } }); });
 
     // Weg 2: Nachricht kopieren und „Anfrage übernehmen“
@@ -1495,8 +1528,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await s.create('games', { title: 'Verlagsbild', bggImage: 'https://verlag.example/azul.jpg', recognition: { status: 'done' } });
       await s.create('games', { title: 'Unsicher', bggImage: 'http://unsicher.example/a.jpg', recognition: { status: 'done' } });
     });
+    await p.goto(BASE + '#/settings');
     await p.reload();
-    await p.waitForSelector('.view-games');
     await p.click('[data-g-form="verleih"] [type="submit"]');
     const url = await p.inputValue('[data-verleih-link]');
     assert(bggCalls.length === 1 && bggCalls[0].includes('id=22'), 'Nur das fehlende Bild sollte geholt werden: ' + bggCalls.join(' | '));
@@ -1535,6 +1568,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const k = await s.create('games', { title: 'Kaputt', recognition: { status: 'done' } });
       return [a.id, b.id, k.id];
     });
+    await p.goto(BASE + '#/settings');
     await p.reload();
     await p.waitForSelector('#verbindung-verleih');
     assert((await p.textContent('#verbindung-verleih')).includes('3 Spiele haben noch kein Bild'), 'Hinweis auf fehlende Bilder fehlt');
@@ -1574,7 +1608,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       return { fullLen: full.length, kurzLen: kurz.length, descLen: back.description.length, ends: back.description.endsWith('…'), video: back.videoUrl, weight: back.weight,
         json: JSON.stringify(full), altDesc: alt.description, altExp: alt.expansions.length };
     });
-    assert(r.fullLen === 23 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
+    assert(r.fullLen === 26 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
     assert(r.descLen <= 900 && r.ends, 'Beschreibung nicht gekürzt: ' + r.descLen);
     assert(r.video === '' && r.weight === null, 'Unsichere Werte durchgelassen');
     assert(!r.json.includes('GEHEIM'), 'Private Angaben in der Zeile');

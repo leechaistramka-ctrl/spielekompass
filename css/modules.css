@@ -931,3 +931,17 @@ body[data-module="ideas"] .fab { display: none; }
 .loan-row-main:hover strong:first-child { text-decoration: underline; }
 .loan-row-main .badge { margin-top: 4px; }
 .loan-row .btn { flex: none; min-height: 44px; }
+
+/* Gast-Seite: Filter ein- und ausklappen */
+.guest-fold { min-height: 44px; margin-top: 8px; padding: 0 4px; font-weight: 700; color: var(--text); }
+.guest-finder.is-folded { padding-bottom: 8px; }
+.guest-controls { margin-top: 8px; }
+/* Gast-Detail: Blättern ohne Schließen */
+.sheet-guest-game .sheet-body .panel { margin-top: 12px; }
+.sheet-guest-game .game-facts-grid { margin-top: 12px; }
+.sheet-guest-game .sheet-body.swipe-next { animation: guest-in-left .18s var(--ease); }
+.sheet-guest-game .sheet-body.swipe-prev { animation: guest-in-right .18s var(--ease); }
+@keyframes guest-in-left { from { opacity: .3; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes guest-in-right { from { opacity: .3; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet-guest-game .sheet-body.swipe-next, .sheet-guest-game .sheet-body.swipe-prev { animation: none; } }
+.guest-controls[hidden] { display: none; }

@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.12.0 – 02.12.2026
+**Aufgeräumte Startseite und bessere Gast-Seite.**
+
+- „Verbindungen“ (Verleih-Link, BoardGameGeek, Claude API) und „Kartei sichern“ stehen jetzt nur noch in den Einstellungen, nicht mehr unten in der Kartei. Der Knopf „Verleih-Link“ oben in der Kartei springt dorthin. Bei leerer Kartei bleibt „Kartei einspielen“ auf der Startseite
+- Gast-Seite: Tippt man ein Spiel an, erscheint die ganze Info wie in der eigenen Kartei: Kurzinfos mit Symbolen, realistische Spielzeit, „Worum geht es?“, „Pädagogisch“, Mechanik mit Schlagworten, Erweiterungen, Erklärvideo
+- Gast-Seite: In der Detailansicht blättert man mit den Pfeilen unten, durch Wischen oder mit den Pfeiltasten zum nächsten Spiel, ohne sie zu schließen
+- Gast-Seite: Die Filter sind eingeklappt und lassen sich mit „Filter zeigen“ öffnen. Die Suche bleibt sichtbar, der Knopf zeigt, wie viele Filter aktiv sind
+- Neue Versionen kommen sofort an: Online lädt die App Seiten und Programmdateien immer frisch vom Webserver, offline nimmt sie die gespeicherte Fassung. Bisher konnte eine ältere Fassung hängen bleiben, z. B. eine Gast-Seite ohne Beschreibungen
+
 ## 1.11.0 – 02.12.2026
 **Ausleihliste und volle Infos im Verleih-Link.**
 

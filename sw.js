@@ -5,7 +5,7 @@
  * WICHTIG: Nach jeder Änderung an App-Dateien die Versionsnummer in CACHE erhöhen,
  * damit Geräte die neue Fassung laden.
  */
-const CACHE = 'leeway-spielekompass-v1.11.0';
+const CACHE = 'leeway-spielekompass-v1.12.0';
 
 const ASSETS = [
   './',
@@ -69,21 +69,36 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Strategie „Zwischenspeicher zuerst, im Hintergrund aktualisieren“.
+// Strategie seit 1.12.0:
+// - Programmdateien (Seiten, JavaScript, CSS, Manifest): „Netz zuerst“. Online gibt es so immer die neueste Fassung
+//   (auch die Gast-Seite des Verleih-Links), offline oder bei langsamer Verbindung (über 4 s) die gespeicherte.
+// - Schriften und Bilder in assets/: „Zwischenspeicher zuerst, im Hintergrund aktualisieren“.
+const NET_TIMEOUT = 4000;
+const isCode = (url) => !url.pathname.includes('/assets/');
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      const network = fetch(req)
+      // „no-cache“: beim Webserver nachfragen, ob es eine neuere Fassung gibt (statt den Browser-Zwischenspeicher zu nehmen).
+      const network = (req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache' }) : fetch(req, { cache: 'no-cache' }))
         .then((res) => {
           if (res.ok) cache.put(req, res.clone());
           return res;
         })
         .catch(() => null);
+      if (cached && !isCode(url)) {
+        event.waitUntil(network);
+        return cached;
+      }
       if (cached) {
+        const timeout = new Promise((r) => setTimeout(() => r(null), NET_TIMEOUT));
+        const res = await Promise.race([network, timeout]);
+        if (res && res.ok) return res;
         event.waitUntil(network);
         return cached;
       }

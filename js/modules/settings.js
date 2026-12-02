@@ -4,7 +4,7 @@ import { icon } from '../core/icons.js';
 import { esc, formatBytes, formatDateTime, daysAgo, plural } from '../core/utils.js';
 import { pageHeadHTML, confirmDialog, toast } from '../core/ui.js';
 import { href, navigate } from '../core/router.js';
-import { GOTO_KEY } from './games.js';
+import { GOTO_KEY, mountConnections, redrawConnections, scrollToVerleih } from './games.js';
 import { clearImages } from '../core/image-store.js';
 import { exportKartei, importKartei } from '../components/game-ui.js';
 import { sortPeople } from '../components/play-data.js';
@@ -54,10 +54,12 @@ export default {
 
         <section class="panel">
           <h2>${icon('send')} Spiele verleihen</h2>
-          <p class="muted small">Ein Link, über den Freundinnen, Freunde und Kolleginnen deine Kartei ansehen und eine Ausleihe anfragen können. Erzeugen kannst du ihn in der Kartei unter „Verbindungen → Verleih-Link“.</p>
-          <div class="btn-row"><button type="button" class="btn btn-primary" data-s="verleih">${icon('send')}<span>Zum Verleih-Link</span></button>
-            <button type="button" class="btn btn-ghost" data-s="loan-list">${icon('list')}<span>Ausleihliste${lent ? ` (${lent})` : ''}</span></button></div>
+          <p class="muted small">Wer hat gerade welches Spiel? Die Ausleihliste zeigt es auf einen Blick. Den Link für Gäste erzeugst du direkt darunter unter „Verbindungen → Verleih-Link“.</p>
+          <div class="btn-row"><button type="button" class="btn btn-primary" data-s="loan-list">${icon('list')}<span>Ausleihliste${lent ? ` (${lent})` : ''}</span></button>
+            <button type="button" class="btn btn-ghost" data-s="verleih">${icon('send')}<span>Zum Verleih-Link</span></button></div>
         </section>
+
+        <div data-api></div>
 
         <section class="panel" id="personen">
           <h2>${icon('users')} Personen und Gruppen</h2>
@@ -101,6 +103,15 @@ export default {
         </section>
       </div>`;
 
+    // Verbindungen: Verleih-Link, BoardGameGeek, Claude API (bis 1.11 unten in der Kartei).
+    mountConnections(root, store);
+    try {
+      if (sessionStorage.getItem(GOTO_KEY) === 'verleih') {
+        sessionStorage.removeItem(GOTO_KEY);
+        setTimeout(() => scrollToVerleih(root), 60);
+      }
+    } catch { /* privater Modus */ }
+
     // Speicherinfos asynchron nachladen.
     store.usage().then((b) => {
       const el = root.querySelector('[data-usage]');
@@ -139,10 +150,7 @@ export default {
           location.reload();
         }
         if (el.dataset.s === 'loan-list') openLoanListDialog(store);
-        if (el.dataset.s === 'verleih') {
-          try { sessionStorage.setItem(GOTO_KEY, 'verleih'); } catch { /* privater Modus */ }
-          navigate('games');
-        }
+        if (el.dataset.s === 'verleih') scrollToVerleih(root);
         if (el.dataset.s === 'person-del') {
           const p = store.get('people', el.dataset.id);
           if (p && await confirmDialog({ title: `${p.name} löschen?`, message: 'Der Name verschwindet aus der Liste und aus dem Spielprotokoll. Gespielte Partien bleiben gezählt.', confirmLabel: 'Löschen', danger: true })) {
@@ -166,5 +174,21 @@ export default {
         }
       } catch (err) { toast(err.message, 'danger'); }
     });
+  },
+
+  /**
+   * Nicht neu zeichnen, solange jemand in ein Feld tippt (z. B. Überschrift des Verleih-Links).
+   * Änderungen an Spielen (z. B. Bilder beim Erzeugen des Verleih-Links): nur Verbindungen und Zähler auffrischen,
+   * damit laufende Abläufe in diesem Bereich ihre Seite behalten.
+   */
+  update(root, { store }, change) {
+    const a = document.activeElement;
+    if (a && root.contains(a) && a.matches('input:not([type="file"]):not([type="checkbox"]), textarea')) return true;
+    if (change?.col !== 'games' || change.type === 'import' || change.type === 'reset') return false;
+    redrawConnections(root, store);
+    const lent = store.list('games').filter((g) => g.loan).length;
+    const b = root.querySelector('[data-s="loan-list"] span');
+    if (b) b.textContent = `Ausleihliste${lent ? ` (${lent})` : ''}`;
+    return true;
   },
 };

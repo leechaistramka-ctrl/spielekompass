@@ -27,7 +27,7 @@
 - `index.html`: App-Gerüst, startet in der Kartei (`#/games`).
 - `js/core/store.js`: Datenspeicher mit austauschbarem Adapter. Datenbereiche: `games`, `people` (Personen und Gruppen), `plays` (Protokoll), `evenings` (Spieleabende). Speicherplatz `leeway-spielekompass` (nicht ändern, sonst sind vorhandene Daten weg).
 - `js/core/image-store.js`: Fotos in IndexedDB (Datenbank `leeway-spielekompass-bilder`).
-- `js/modules/`: `games.js` (Kartei, Filter, Detail, Verbindungen), `settings.js` (Darstellung, Kartei sichern, Speicher, Löschen), `abend.js` (Spieleabend-Planer), `tisch.js` (Am Tisch: Reihenfolge, Punkte, Wertung, Timer), `legal.js` (Impressum, Datenschutz).
+- `js/modules/`: `games.js` (Kartei, Filter, Detail, Verbindungen), `settings.js` (Darstellung, Kartei sichern, Ausleihliste, Verbindungen über `mountConnections` aus `games.js`, Speicher, Löschen), `abend.js` (Spieleabend-Planer), `tisch.js` (Am Tisch: Reihenfolge, Punkte, Wertung, Timer), `legal.js` (Impressum, Datenschutz).
 - `js/components/game-data.js`: Begriffe (Spielarten, Mechaniken, Kompetenzen), Filter, Auftrag an Claude und Auswertung der Antwort. Neue Mechaniken oder Kompetenzen hier ergänzen.
 - `js/components/game-ui.js`: Zuschnitt, Bearbeiten, Erkennen-Dialog, „Antwort übernehmen“, Kartei-Export und -Import.
 - `js/components/game-bgg.js`: Abgleich mit BoardGameGeek und Einordnung per Regeln.

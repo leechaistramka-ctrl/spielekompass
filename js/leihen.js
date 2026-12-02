@@ -24,6 +24,17 @@ let kartei = null;
 let games = [];
 let filter = { ...emptyFilter(), frei: false };
 
+// Filter ein- und ausklappen. Eingeklappt ist Standard: Viele scrollen einfach durch.
+const FOLD_KEY = 'leeway-spielekompass-gast-filter';
+let folded = (() => { try { return localStorage.getItem(FOLD_KEY) !== 'offen'; } catch { return true; } })();
+/** Zahl der gesetzten Filter (ohne Suche) für die Beschriftung des Knopfs. */
+const activeCount = () => [filter.players != null, filter.age != null, filter.time != null, filter.frei].filter(Boolean).length
+  + filter.competences.length + filter.categories.length;
+const foldLabel = () => {
+  const n = activeCount();
+  return `${folded ? 'Filter zeigen' : 'Filter ausblenden'}${n ? ` (${n} aktiv)` : ''}`;
+};
+
 const getMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || '{}'); } catch { return {}; } };
 const setMe = (me) => { try { localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch { /* privater Modus */ } };
 
@@ -133,9 +144,12 @@ function render() {
         <p class="page-intro">${esc(plural(games.length, 'Spiel', 'Spiele'))}, davon ${esc(String(frei))} frei. Tippe ein Spiel an und frage die Ausleihe an.</p>
       </div>
     </header>
-    <section class="panel finder" aria-label="Passende Spiele finden">
+    <section class="panel finder guest-finder ${folded ? 'is-folded' : ''}" aria-label="Passende Spiele finden">
       <label class="search">${icon('search')}<input type="search" placeholder="Titel, Thema oder Begriff" value="${esc(filter.query)}" data-search aria-label="Spiele durchsuchen"></label>
-      <div class="guest-controls" data-controls>${controlsHTML()}</div>
+      <button type="button" class="finder-toggle guest-fold" data-fold aria-expanded="${!folded}" aria-controls="guest-filter">
+        <span class="fold-icon">${icon(folded ? 'chevron-right' : 'chevron-down')}</span><span data-fold-label>${esc(foldLabel())}</span>
+      </button>
+      <div class="guest-controls" id="guest-filter" data-controls ${folded ? 'hidden' : ''}>${controlsHTML()}</div>
     </section>
     <div data-results>${resultsHTML()}</div>
     <p class="small muted guest-foot">Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.
@@ -145,37 +159,107 @@ function render() {
 const refresh = () => {
   $view.querySelector('[data-controls]').innerHTML = controlsHTML();
   $view.querySelector('[data-results]').innerHTML = resultsHTML();
+  const l = $view.querySelector('[data-fold-label]');
+  if (l) l.textContent = foldLabel();
 };
 
 // ---------------------------------------------------------------- Detail und Anfrage
-function openGame(g) {
-  const facts = [playersText(g), g.playersBest ? `am besten ${g.playersBest}` : '', durationText(g), ageText(g),
-    g.weight ? `Komplexität ${String(g.weight).replace('.', ',')} von 5` : ''].filter(Boolean);
-  const dlg = openDialog({
-    title: g.title,
-    subtitle: [g.publisher, g.year].filter(Boolean).join(' · '),
-    className: 'sheet-guest-game',
-    bodyHTML: `
-      <div class="guest-detail">
-        ${coverOf(g, 'cover-large')}
-        <div>
-          <p>${statusBadge(g)}</p>
-          ${facts.length ? `<p class="game-facts">${facts.map(esc).join(' · ')}</p>` : ''}
-          ${g.category ? `<p><span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span></p>` : ''}
-        </div>
+/** Spiele in der Reihenfolge der aktuellen Liste (Filter und Suche), zum Blättern in der Detailansicht. */
+const visibleGames = () => filterGames(games, filter).filter((r) => !filter.frei || r.game.status === 'frei').map((r) => r.game);
+
+const fact = (ic, label, value) => (value ? `<div class="game-fact">${icon(ic)}<span class="small muted">${esc(label)}</span><strong>${esc(value)}</strong></div>` : '');
+const badges = (list, label, cls = '') => list.map((x) => `<span class="badge ${cls}">${esc(label ? label(x) : x)}</span>`).join('');
+
+/** Die ganze Info zu einem Spiel, aufgebaut wie die Detailansicht in der eigenen Kartei. */
+function detailHTML(g) {
+  return `
+    <div class="guest-detail">
+      ${coverOf(g, 'cover-large')}
+      <div>
+        <p class="eyebrow">${esc([categoryLabel(g.category), g.publisher, g.year].filter(Boolean).join(' · ') || 'Spiel')}</p>
+        <p>${statusBadge(g)}</p>
       </div>
-      ${g.description ? `<h3 class="field-label">Worum geht es?</h3><p class="game-text">${esc(g.description)}</p>` : ''}
-      ${g.pedagogy ? `<h3 class="field-label">Pädagogischer Einsatz</h3><p class="game-text">${esc(g.pedagogy)}</p>` : ''}
-      ${(g.competences || []).length ? `<h3 class="field-label">Fördert</h3><div class="chips wrap">${g.competences.map((c) => `<span class="badge">${esc(competenceLabel(c))}</span>`).join('')}</div>` : ''}
-      ${(g.mechanics || []).length ? `<h3 class="field-label">Mechaniken</h3><div class="chips wrap">${g.mechanics.map((m) => `<span class="badge">${esc(mechanicLabel(m))}</span>`).join('')}</div>` : ''}
-      ${(g.expansions || []).length ? `<h3 class="field-label">Erweiterungen dabei</h3><div class="chips wrap">${g.expansions.map((x) => `<span class="badge badge-tag">${esc(x)}</span>`).join('')}</div>` : ''}
-      ${g.videoUrl ? `<p><a class="btn btn-ghost" href="${esc(g.videoUrl)}" target="_blank" rel="noopener noreferrer" data-guest-video>${icon('play')}<span>Erklärvideo ansehen${g.videoChannel ? ` · ${esc(g.videoChannel)}` : ''}</span></a></p>` : ''}
-      ${g.bggId ? `<p><a href="https://boardgamegeek.com/boardgame/${esc(String(g.bggId))}" target="_blank" rel="noopener noreferrer">${icon('links')} Mehr über das Spiel auf BoardGameGeek</a></p>` : ''}`,
-  });
-  dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
-    <button type="button" class="btn btn-ghost" data-close>Schließen</button>
+    </div>
+    <div class="game-facts-grid">
+      ${fact('users', 'Personen', playersText(g).replace(/ Personen?$/, ''))}
+      ${fact('users', 'Am besten mit', g.playersBest)}
+      ${fact('clock', 'Dauer laut Schachtel', durationText(g))}
+      ${g.realMinutes ? fact('clock', 'Wirklich etwa', `${g.realMinutes} Min.${g.explainMinutes ? ` + ${g.explainMinutes} Min. Erklären` : ''}`) : ''}
+      ${fact('flag', 'Alter', ageText(g))}
+      ${g.weight ? fact('compass', 'Komplexität', `${String(g.weight).replace('.', ',')} von 5`) : ''}
+    </div>
+    ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
+    ${g.pedagogy || (g.competences || []).length ? `<section class="panel"><h2>Pädagogisch</h2>
+      ${g.pedagogy ? `<p class="game-text">${esc(g.pedagogy)}</p>` : ''}
+      ${(g.competences || []).length ? `<p class="finder-label">Fördert</p><div class="game-badges">${badges(g.competences, competenceLabel)}</div>` : ''}
+    </section>` : ''}
+    ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
+      <div class="game-badges">${badges(g.mechanics || [], mechanicLabel)}${badges(g.tags || [], null, 'badge-tag')}</div>
+    </section>` : ''}
+    ${(g.expansions || []).length ? `<section class="panel"><h2>Erweiterungen dabei</h2><div class="game-badges">${badges(g.expansions, null, 'badge-tag')}</div></section>` : ''}
+    ${g.videoUrl ? `<section class="panel"><h2>${icon('play')} Erklärvideo</h2><p><a class="btn btn-primary" href="${esc(g.videoUrl)}" target="_blank" rel="noopener noreferrer" data-guest-video>${icon('play')}<span>Erklärvideo ansehen${g.videoChannel ? ` · ${esc(g.videoChannel)}` : ''}</span></a></p></section>` : ''}
+    ${g.bggId ? `<p><a href="https://boardgamegeek.com/boardgame/${esc(String(g.bggId))}" target="_blank" rel="noopener noreferrer">${icon('links')} Mehr über das Spiel auf BoardGameGeek</a></p>` : ''}
+    ${g.description || g.pedagogy ? '' : '<p class="small muted">Zu diesem Spiel gibt es noch keine Beschreibung.</p>'}`;
+}
+
+/**
+ * Detailansicht mit Blättern: Pfeile oben, Wischen nach links/rechts oder Pfeiltasten.
+ * Der Dialog bleibt offen; nur der Inhalt wechselt.
+ */
+function openGame(start) {
+  const order = visibleGames();
+  let pos = Math.max(0, order.findIndex((x) => x.id === start.id));
+  if (!order.length || order[pos]?.id !== start.id) { order.splice(0, order.length, start); pos = 0; }
+  const dlg = openDialog({ title: start.title, subtitle: '', className: 'sheet-guest-game', bodyHTML: '' });
+  const inner = dlg.querySelector('.sheet-inner');
+  inner.insertAdjacentHTML('beforeend', `<footer class="sheet-foot">
+    ${order.length > 1 ? `<nav class="game-pager" aria-label="Durch die Spiele blättern">
+      <button type="button" class="btn btn-icon btn-ghost" data-pager="prev" aria-label="Vorheriges Spiel">${icon('chevron-left')}</button>
+      <span class="small muted" data-pager-pos></span>
+      <button type="button" class="btn btn-icon btn-ghost" data-pager="next" aria-label="Nächstes Spiel">${icon('chevron-right')}</button>
+    </nav>` : ''}
+    <span class="spacer"></span>
     <button type="button" class="btn btn-primary" data-ask>${icon('send')}<span>Ausleihe anfragen</span></button></footer>`);
-  dlg.querySelector('[data-ask]').addEventListener('click', () => { dlg.close(); openRequest(g); });
+  const body = dlg.querySelector('.sheet-body');
+  const show = (i, dir = 0) => {
+    pos = (i + order.length) % order.length;
+    const g = order[pos];
+    dlg.querySelector('.sheet-head h2, .sheet-head h1, .sheet-title')?.replaceChildren(document.createTextNode(g.title));
+    body.innerHTML = detailHTML(g);
+    body.scrollTop = 0;
+    body.classList.remove('swipe-next', 'swipe-prev');
+    if (dir) { void body.offsetWidth; body.classList.add(dir > 0 ? 'swipe-next' : 'swipe-prev'); }
+    const p = dlg.querySelector('[data-pager-pos]');
+    if (p) p.textContent = `${pos + 1} von ${order.length}`;
+    window.__leihen.detail = g.id;
+  };
+  show(pos);
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pager]');
+    if (b) show(pos + (b.dataset.pager === 'next' ? 1 : -1), b.dataset.pager === 'next' ? 1 : -1);
+    if (e.target.closest('[data-ask]')) { const g = order[pos]; dlg.close(); openRequest(g); }
+  });
+  dlg.addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea')) return;
+    if (e.key === 'ArrowRight') show(pos + 1, 1);
+    if (e.key === 'ArrowLeft') show(pos - 1, -1);
+  });
+  // Wischen nach links = nächstes Spiel, nach rechts = vorheriges.
+  let touch = null;
+  body.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    touch = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  }, { passive: true });
+  body.addEventListener('touchend', (e) => {
+    if (!touch || order.length < 2) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touch.x;
+    const dy = t.clientY - touch.y;
+    const quick = Date.now() - touch.at < 800;
+    touch = null;
+    if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    show(pos + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+  }, { passive: true });
 }
 
 function openRequest(g) {
@@ -258,6 +342,17 @@ $view.addEventListener('input', (e) => {
   if (e.target.matches('[data-search]')) { filter.query = e.target.value; $view.querySelector('[data-results]').innerHTML = resultsHTML(); }
 });
 $view.addEventListener('click', (e) => {
+  const fold = e.target.closest('[data-fold]');
+  if (fold) {
+    folded = !folded;
+    try { localStorage.setItem(FOLD_KEY, folded ? 'zu' : 'offen'); } catch { /* privater Modus */ }
+    fold.setAttribute('aria-expanded', String(!folded));
+    fold.querySelector('.fold-icon').innerHTML = icon(folded ? 'chevron-right' : 'chevron-down');
+    fold.closest('.finder').classList.toggle('is-folded', folded);
+    $view.querySelector('#guest-filter').hidden = folded;
+    fold.querySelector('[data-fold-label]').textContent = foldLabel();
+    return;
+  }
   const open = e.target.closest('[data-open]');
   if (open) { const g = games.find((x) => x.id === open.dataset.open); if (g) openGame(g); return; }
   if (e.target.closest('[data-reset]')) {

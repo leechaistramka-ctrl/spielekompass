@@ -135,12 +135,15 @@ export function detailRow(g) {
   return [
     clip(g.publisher, 80), clip(g.description), clip(g.pedagogy), Number(g.weight) || 0,
     httpsUrl(g.videoUrl), clip(g.videoChannel, 60), owned,
+    // Ab 1.12.0: Themen-Schlagworte und realistische Spielzeit (eigene Angabe, sonst Schätzung von Claude).
+    (g.tags || []).filter(Boolean).slice(0, 12).map((t) => clip(t, 40)),
+    Number(g.ownMinutes || g.realMinutes) || 0, Number(g.explainMinutes) || 0,
   ];
 }
 
 export function rowToGame(r) {
   const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
-    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions] = r;
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
@@ -151,6 +154,8 @@ export function rowToGame(r) {
     weight: Number(weight) > 0 && Number(weight) <= 5 ? Number(weight) : null,
     videoUrl: httpsUrl(videoUrl), videoChannel: String(videoChannel || ''),
     expansions: Array.isArray(expansions) ? expansions.map(String).filter(Boolean) : [],
+    tags: Array.isArray(tags) ? tags.map(String).filter(Boolean) : [],
+    realMinutes: Number(realMinutes) > 0 ? Number(realMinutes) : null, explainMinutes: Number(explainMinutes) > 0 ? Number(explainMinutes) : null,
   };
 }
 

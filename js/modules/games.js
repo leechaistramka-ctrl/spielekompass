@@ -3,14 +3,14 @@ import { icon } from '../core/icons.js';
 import { esc, plural, daysAgo, addDaysISO } from '../core/utils.js';
 import { APP } from '../config.js';
 import { emptyStateHTML, pageHeadHTML, confirmDialog, toast, openDialog } from '../core/ui.js';
-import { href } from '../core/router.js';
+import { href, navigate } from '../core/router.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, TIME_STEPS, labelLabel, videoSearchUrl, mergeExpansions, sortExpansions, categoryLabel, mechanicLabel, competenceLabel,
   playersText, durationText, ageText, timeLabel, isRecognized, needsExpansions, EXP_BATCH, SORTS, DEFAULT_SORT, sortResults, emptyFilter, filterActive, filterCount, filterGames, sampleGames,
 } from '../components/game-data.js';
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
-  exportKartei, importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
+  importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
   enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, addShelfPhotos, shelfSummary,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
@@ -252,7 +252,7 @@ function openBarHTML(games) {
     parts.push(`<section class="dev-bar exp-bar" aria-label="Spiele ohne Erweiterungen" data-exp-bar>
       <div class="dev-bar-text">
         <strong>Bei ${esc(plural(noExp.length, 'Spiel', 'Spielen'))} fehlt noch die Liste der Erweiterungen</strong>
-        <span class="small muted">Ein Text-Auftrag an deine Claude-App für bis zu ${EXP_BATCH} Spiele auf einmal, ohne Fotos und ohne Zusatzkosten. Übernommen werden nur die Erweiterungen.${hasBggToken() ? ' Alternativ holt „Alle Spiele abgleichen“ unter Verbindungen sie von BoardGameGeek.' : ''}</span>
+        <span class="small muted">Ein Text-Auftrag an deine Claude-App für bis zu ${EXP_BATCH} Spiele auf einmal, ohne Fotos und ohne Zusatzkosten. Übernommen werden nur die Erweiterungen.${hasBggToken() ? ' Alternativ holt „Alle Spiele abgleichen“ (Einstellungen → Verbindungen) sie von BoardGameGeek.' : ''}</span>
       </div>
       <div class="dev-bar-actions">
         <button type="button" class="btn btn-ghost" data-g="exp-batch">${icon('list')}<span>Erweiterungen ergänzen</span></button>
@@ -353,14 +353,6 @@ const apiPanelHTML = (store) => `<section class="panel api-panel">
 </section>`;
 
 // ================================================================= Liste
-/** Erinnerung an die Sicherung, wenn die letzte Kartei zu alt ist. */
-function backupHint(store) {
-  const last = store.settings.lastExportAt;
-  const ago = daysAgo(last);
-  if (last && ago < APP.backupReminderDays) return '';
-  return ` <strong>${last ? `Letzte Sicherung vor ${esc(plural(ago, 'Tag', 'Tagen'))}.` : 'Noch keine Sicherung.'}</strong>`;
-}
-
 function renderList(root, store) {
   const games = store.list('games');
   stats = playStats(store.list('plays'));
@@ -390,24 +382,9 @@ function renderList(root, store) {
       </div>
     </section>` : ''}
     <div data-results>${resultsHTML(games)}</div>
-    ${games.length ? `<section class="panel kartei-panel">
-      <h2>${icon('download')} Kartei sichern</h2>
-      <p class="muted small">Deine Spiele liegen nur auf diesem Gerät. Die Kartei-Datei enthält alle Angaben und Fotos – zum Sichern oder für ein zweites Gerät.${backupHint(store)}</p>
-      <div class="btn-row">
-        <button type="button" class="btn btn-ghost" data-g="export">${icon('download')}<span>Kartei exportieren</span></button>
-        <label class="btn btn-ghost file-btn">${icon('upload')}<span>Kartei einspielen …</span><input type="file" accept="application/json,.json" data-g="import" class="visually-hidden"></label>
-      </div>
-    </section>` : ''}
-    <div data-api>${apiPanelHTML(store)}</div>`;
+    `;
   hydrateCovers(root);
   resumeRecognition(store);
-  try {
-    if (sessionStorage.getItem(GOTO_KEY) === 'verleih') {
-      sessionStorage.removeItem(GOTO_KEY);
-      setTimeout(() => scrollToVerleih(root), 60);
-    }
-  } catch { /* privater Modus */ }
-
   const refresh = () => {
     const all = store.list('games');
     stats = playStats(store.list('plays'));
@@ -421,53 +398,6 @@ function renderList(root, store) {
   // Für update(): nur Teile neu zeichnen, damit Suche und Filter beim Erkennen im Hintergrund nicht springen.
   root.__refresh = refresh;
   root.__count = games.length;
-
-  root.addEventListener('submit', async (e) => {
-    if (e.target.dataset.gForm === 'verleih') {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim(), kurz: fd.get('kurz') === '1' });
-      const btn = e.target.querySelector('[type="submit"]');
-      btn.disabled = true;
-      try {
-        // Fehlende Titelbilder von BoardGameGeek holen (nur mit App-Schlüssel). Fehler dabei: Link trotzdem erzeugen.
-        try {
-          await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
-        } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
-        lastLink = await buildShareLink(store, v);
-        root.querySelector('#verbindung-verleih').outerHTML = verleihPanelHTML(store);
-        toast(`Verleih-Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
-      } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
-      return;
-    }
-    if (e.target.dataset.gForm === 'anfrage') {
-      e.preventDefault();
-      const code = findAnfrageCode(new FormData(e.target).get('text'));
-      if (!code) { toast('In diesem Text steckt keine Ausleihanfrage. Bitte die ganze Nachricht einfügen.', 'danger'); return; }
-      e.target.reset();
-      await openAnfrageDialog(store, code);
-      return;
-    }
-    if (e.target.dataset.gForm === 'bgg') {
-      e.preventDefault();
-      const token = String(new FormData(e.target).get('token') || '').trim();
-      if (!/^[\w.-]{16,}$/.test(token)) { toast('Das sieht nicht wie ein App-Schlüssel von BoardGameGeek aus.', 'danger'); return; }
-      setBggToken(token);
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-      const n = await enqueueBgg(store, store.list('games').filter((g) => !g.sample));
-      toast(n ? `BoardGameGeek verbunden – ${plural(n, 'Spiel wird', 'Spiele werden')} abgeglichen` : 'BoardGameGeek verbunden');
-      refresh();
-      return;
-    }
-    if (e.target.dataset.gForm !== 'api') return;
-    e.preventDefault();
-    const key = String(new FormData(e.target).get('key') || '').trim();
-    if (!/^sk-ant-[\w-]{10,}$/.test(key)) { toast('Das sieht nicht wie ein API-Schlüssel aus (beginnt mit „sk-ant-“).', 'danger'); return; }
-    setApiKey(key);
-    root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-    refresh();
-    toast('Automatische Erkennung ist aktiv');
-  });
 
   root.addEventListener('input', (e) => {
     if (e.target.matches('[data-g="search"]')) { filter.query = e.target.value; refresh(); }
@@ -484,6 +414,17 @@ function renderList(root, store) {
       const files = [...e.target.files];
       e.target.value = '';
       try { await addShelfPhotos(store, files); } catch (err) { toast(err.message || 'Das Regalfoto hat nicht geklappt.', 'danger'); }
+      return;
+    }
+    // Leere Kartei: „Kartei einspielen“ steht direkt in der Startansicht (sonst in den Einstellungen).
+    if (g === 'import' && e.target.files?.[0]) {
+      try {
+        const n = await importKartei(store, e.target.files[0]);
+        toast(n ? `${plural(n, 'Spiel', 'Spiele')} übernommen` : 'Alles war schon auf dem neuesten Stand');
+      } catch (err) {
+        toast(err.message, 'danger');
+      }
+      e.target.value = '';
       return;
     }
     if (g === 'photos' && e.target.files?.length) {
@@ -509,15 +450,6 @@ function renderList(root, store) {
       } catch (err) {
         toast(err.message, 'danger');
       }
-    }
-    if (g === 'import' && e.target.files?.[0]) {
-      try {
-        const n = await importKartei(store, e.target.files[0]);
-        toast(n ? `${plural(n, 'Spiel', 'Spiele')} übernommen` : 'Alles war schon auf dem neuesten Stand');
-      } catch (err) {
-        toast(err.message, 'danger');
-      }
-      e.target.value = '';
     }
   });
   root.addEventListener('click', async (e) => {
@@ -583,30 +515,92 @@ function renderList(root, store) {
       if (g?.loan) { await store.update('games', g.id, { loan: { ...g.loan, snoozeUntil: addDaysISO(7) } }); toast('Erinnerung in einer Woche'); }
     }
     if (a === 'recognize-open') await recognize(store, store.list('games').filter((g) => !isBusy(g) && !isRecognized(g)));
-    if (a === 'bgg-remove') {
-      setBggToken('');
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-      toast('Schlüssel entfernt');
+    if (a === 'verleih-goto') { goToSettings('verleih'); return; }
+    if (a === 'loan-list') openLoanListDialog(store);
+  });
+}
+
+/**
+ * Verbindungen (Verleih-Link, BoardGameGeek, Claude API) als eigener Baustein.
+ * Steht seit 1.12.0 in den Einstellungen, nicht mehr unten in der Kartei.
+ */
+export function mountConnections(root, store) {
+  const host = root.querySelector('[data-api]');
+  const redraw = () => { host.innerHTML = apiPanelHTML(store); };
+  redraw();
+  host.addEventListener('submit', async (e) => {
+    if (e.target.dataset.gForm === 'verleih') {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const v = setVerleih({ titel: String(fd.get('titel') || '').trim(), kontakt: String(fd.get('kontakt') || '').trim(), kurz: fd.get('kurz') === '1' });
+      const btn = e.target.querySelector('[type="submit"]');
+      btn.disabled = true;
+      try {
+        // Fehlende Titelbilder von BoardGameGeek holen (nur mit App-Schlüssel). Fehler dabei: Link trotzdem erzeugen.
+        try {
+          await fillShareImages(store, (done, all) => { btn.querySelector('span').textContent = `Bilder von BoardGameGeek … ${done}/${all}`; });
+        } catch (err) { toast(`Bilder konnten nicht geholt werden: ${err.message}`, 'info'); }
+        lastLink = await buildShareLink(store, v);
+        root.querySelector('#verbindung-verleih').outerHTML = verleihPanelHTML(store);
+        toast(`Verleih-Link erzeugt – ${plural(lastLink.count, 'Spiel', 'Spiele')}`);
+      } catch (err) { toast(err.message, 'danger'); btn.disabled = false; }
+      return;
     }
+    if (e.target.dataset.gForm === 'anfrage') {
+      e.preventDefault();
+      const code = findAnfrageCode(new FormData(e.target).get('text'));
+      if (!code) { toast('In diesem Text steckt keine Ausleihanfrage. Bitte die ganze Nachricht einfügen.', 'danger'); return; }
+      e.target.reset();
+      await openAnfrageDialog(store, code);
+      return;
+    }
+    if (e.target.dataset.gForm === 'bgg') {
+      e.preventDefault();
+      const token = String(new FormData(e.target).get('token') || '').trim();
+      if (!/^[\w.-]{16,}$/.test(token)) { toast('Das sieht nicht wie ein App-Schlüssel von BoardGameGeek aus.', 'danger'); return; }
+      setBggToken(token);
+      redraw();
+      const n = await enqueueBgg(store, store.list('games').filter((g) => !g.sample));
+      toast(n ? `BoardGameGeek verbunden – ${plural(n, 'Spiel wird', 'Spiele werden')} abgeglichen` : 'BoardGameGeek verbunden');
+      return;
+    }
+    if (e.target.dataset.gForm !== 'api') return;
+    e.preventDefault();
+    const key = String(new FormData(e.target).get('key') || '').trim();
+    if (!/^sk-ant-[\w-]{10,}$/.test(key)) { toast('Das sieht nicht wie ein API-Schlüssel aus (beginnt mit „sk-ant-“).', 'danger'); return; }
+    setApiKey(key);
+    redraw();
+    toast('Automatische Erkennung ist aktiv');
+  });
+
+  host.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-g]');
+    if (!el) return;
+    const a = el.dataset.g;
+    if (a === 'bgg-remove') { setBggToken(''); redraw(); toast('Schlüssel entfernt'); }
     if (a === 'bgg-all') {
       const n = await enqueueBgg(store, store.list('games'), { force: true });
       toast(n ? `${plural(n, 'Spiel wird', 'Spiele werden')} mit BoardGameGeek abgeglichen` : 'Kein Spiel mit Titel zum Abgleichen');
     }
-    if (a === 'api-remove') {
-      setApiKey('');
-      root.querySelector('[data-api]').innerHTML = apiPanelHTML(store);
-      refresh();
-      toast('Schlüssel entfernt');
-    }
-    if (a === 'export') {
-      try { toast(`${plural(await exportKartei(store), 'Spiel', 'Spiele')} exportiert`); } catch (err) { toast(err.message, 'danger'); }
-    }
-    if (a.startsWith('verleih-') || a === 'anfrage-paste' || a === 'loan-list') await verleihAction(root, store, a);
+    if (a === 'api-remove') { setApiKey(''); redraw(); toast('Schlüssel entfernt'); }
+    if (a.startsWith('verleih-') || a === 'anfrage-paste') await verleihAction(root, store, a);
   });
 }
 
-/** Springt zum Block „Verleih-Link“ (ganz unten unter „Verbindungen“) und hebt ihn kurz hervor. */
-function scrollToVerleih(root) {
+/** Verbindungen neu zeichnen (z. B. nach Änderungen an Spielen), ohne die Bedienung neu anzuhängen. */
+export function redrawConnections(root, store) {
+  const host = root.querySelector('[data-api]');
+  if (host) host.innerHTML = apiPanelHTML(store);
+}
+
+/** Zu einem Abschnitt der Einstellungen springen (z. B. „verleih“). */
+function goToSettings(target) {
+  try { sessionStorage.setItem(GOTO_KEY, target); } catch { /* privater Modus */ }
+  navigate('settings');
+}
+
+/** Springt zum Block „Verleih-Link“ (Einstellungen → Verbindungen) und hebt ihn kurz hervor. */
+export function scrollToVerleih(root) {
   const block = root.querySelector('#verbindung-verleih');
   if (!block) return;
   block.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -620,8 +614,6 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
-  if (a === 'verleih-goto') { scrollToVerleih(root); return; }
-  if (a === 'loan-list') { openLoanListDialog(store); return; }
   if (a === 'verleih-bilder') {
     await openImagesBatchDialog(store);
     const b = root.querySelector('#verbindung-verleih');
