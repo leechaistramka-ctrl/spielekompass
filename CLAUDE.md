@@ -32,7 +32,7 @@
 - `js/components/game-ui.js`: Zuschnitt, Bearbeiten, Erkennen-Dialog, „Antwort übernehmen“, Kartei-Export und -Import.
 - `js/components/game-bgg.js`: Abgleich mit BoardGameGeek und Einordnung per Regeln.
 - `js/components/game-ai.js`: optionale vollautomatische Erkennung über die Claude API.
-- `js/components/verleih.js` + `leihen.html` / `js/leihen.js`: Verleih-Link ohne Server (Momentaufnahme der Kartei im „#“-Teil des Links, Anfrage als fertige Nachricht, Übernahme über `#/anfrage/<Code>` oder Zwischenablage). Details in `docs/SPIELEKOMPASS.md`.
+- `js/components/verleih.js` + `leihen.html` / `js/leihen.js`: Verleih-Link ohne Server (Momentaufnahme der Kartei im „#“-Teil des Links, Anfrage als fertige Nachricht, Übernahme über `#/anfrage/<Code>` oder Zwischenablage). Ausleihliste (`openLoanListDialog` in `play-ui.js`). Details in `docs/SPIELEKOMPASS.md`.
 - `js/components/play-data.js`: reine Logik fürs Spielen (Verleih-Erinnerung, Protokoll-Auswertung, Würfel, Abendplanung). `play-ui.js`: Personen-Auswahl, Verleihen, „Heute gespielt“, Würfel-Dialog.
 - Antwortformat und Abläufe: `docs/SPIELEKOMPASS.md`.
 - Kompatibilität: Antworten mit `spielothek-antwort`, Karteien `leeway-spielothek` und Workspace-Sicherungen (`leeway-workspace`, nur Spiele) werden weiter verstanden.

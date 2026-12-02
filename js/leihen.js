@@ -149,7 +149,8 @@ const refresh = () => {
 
 // ---------------------------------------------------------------- Detail und Anfrage
 function openGame(g) {
-  const facts = [playersText(g), g.playersBest ? `am besten ${g.playersBest}` : '', durationText(g), ageText(g)].filter(Boolean);
+  const facts = [playersText(g), g.playersBest ? `am besten ${g.playersBest}` : '', durationText(g), ageText(g),
+    g.weight ? `Komplexität ${String(g.weight).replace('.', ',')} von 5` : ''].filter(Boolean);
   const dlg = openDialog({
     title: g.title,
     subtitle: [g.publisher, g.year].filter(Boolean).join(' · '),
@@ -163,10 +164,12 @@ function openGame(g) {
           ${g.category ? `<p><span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span></p>` : ''}
         </div>
       </div>
-      ${g.description ? `<p>${esc(g.description)}</p>` : ''}
-      ${g.pedagogy ? `<h3 class="field-label">Pädagogischer Einsatz</h3><p>${esc(g.pedagogy)}</p>` : ''}
-      ${(g.competences || []).length ? `<h3 class="field-label">Kompetenzen</h3><div class="chips wrap">${g.competences.map((c) => `<span class="badge">${esc(competenceLabel(c))}</span>`).join('')}</div>` : ''}
+      ${g.description ? `<h3 class="field-label">Worum geht es?</h3><p class="game-text">${esc(g.description)}</p>` : ''}
+      ${g.pedagogy ? `<h3 class="field-label">Pädagogischer Einsatz</h3><p class="game-text">${esc(g.pedagogy)}</p>` : ''}
+      ${(g.competences || []).length ? `<h3 class="field-label">Fördert</h3><div class="chips wrap">${g.competences.map((c) => `<span class="badge">${esc(competenceLabel(c))}</span>`).join('')}</div>` : ''}
       ${(g.mechanics || []).length ? `<h3 class="field-label">Mechaniken</h3><div class="chips wrap">${g.mechanics.map((m) => `<span class="badge">${esc(mechanicLabel(m))}</span>`).join('')}</div>` : ''}
+      ${(g.expansions || []).length ? `<h3 class="field-label">Erweiterungen dabei</h3><div class="chips wrap">${g.expansions.map((x) => `<span class="badge badge-tag">${esc(x)}</span>`).join('')}</div>` : ''}
+      ${g.videoUrl ? `<p><a class="btn btn-ghost" href="${esc(g.videoUrl)}" target="_blank" rel="noopener noreferrer" data-guest-video>${icon('play')}<span>Erklärvideo ansehen${g.videoChannel ? ` · ${esc(g.videoChannel)}` : ''}</span></a></p>` : ''}
       ${g.bggId ? `<p><a href="https://boardgamegeek.com/boardgame/${esc(String(g.bggId))}" target="_blank" rel="noopener noreferrer">${icon('links')} Mehr über das Spiel auf BoardGameGeek</a></p>` : ''}`,
   });
   dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>

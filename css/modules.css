@@ -915,3 +915,19 @@ body[data-module="ideas"] .fab { display: none; }
 #verbindung-verleih.is-flash { animation: verleih-flash 1.8s var(--ease); }
 @keyframes verleih-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--gold); background: var(--accent-soft); } 100% { box-shadow: 0 0 0 3px transparent; background: transparent; } }
 .verleih-images { margin: 10px 0 4px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--accent-soft); }
+
+/* Verleih-Link: kurzer Link */
+.verleih-kurz { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 0; cursor: pointer; }
+.verleih-kurz input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--gold); }
+
+/* Ausleihliste */
+.loan-list { list-style: none; margin: 8px 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.loan-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 4px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--surface); }
+.loan-row.is-past { opacity: .85; }
+.loan-row-main {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s, 8px);
+}
+.loan-row-main:hover strong:first-child { text-decoration: underline; }
+.loan-row-main .badge { margin-top: 4px; }
+.loan-row .btn { flex: none; min-height: 44px; }

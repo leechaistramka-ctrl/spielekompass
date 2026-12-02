@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.11.0 – 02.12.2026
+**Ausleihliste und volle Infos im Verleih-Link.**
+
+- Neu: **Ausleihliste** als eigenes Fenster, oben in der Kartei und in den Einstellungen unter „Spiele verleihen“. Sie zeigt, wer welches Spiel seit wann hat und bis wann es zurückkommen soll, markiert überfällige Rückgaben und hat je Spiel „Ist zurück“. Ein Tipp auf ein Spiel öffnet es
+- Darunter „Früher ausgeliehen“: Zurückgegebene Spiele werden ab dieser Version mit Name und Zeitraum gemerkt (bis 20 je Spiel, nur auf diesem Gerät)
+- Verleih-Link: Tippen Gäste ein Spiel an, sehen sie jetzt die ganze Info: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechaniken, Verlag, Komplexität, vorhandene Erweiterungen und Erklärvideo. Notizen, Labels und Namen bleiben weiter draußen
+- Der Link wird dadurch länger. Falls ein Programm ihn abschneidet, gibt es die Wahl „Kurzer Link ohne Beschreibungen“
+
 ## 1.10.0 – 02.12.2026
 **Bilder ohne BoardGameGeek-Schlüssel.**
 

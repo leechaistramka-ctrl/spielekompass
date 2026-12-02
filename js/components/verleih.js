@@ -3,8 +3,9 @@
  *
  * Ablauf:
  *   1. Du erzeugst in der App einen Link. Er enthält eine Momentaufnahme deiner Kartei (gepackt hinter „#“):
- *      Titel, Spielerzahl, Dauer, Alter, Einordnung und ob ein Spiel frei oder verliehen ist.
- *      Nicht dabei: Fotos, Notizen, Labels, Namen, Spielprotokoll, Spieleabende.
+ *      Titel, Spielerzahl, Dauer, Alter, Einordnung, Bild-Adresse und ob ein Spiel frei oder verliehen ist,
+ *      ab 1.11.0 auch Beschreibung, pädagogischer Einsatz, Verlag, Komplexität, Erklärvideo und eigene Erweiterungen.
+ *      Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Spielprotokoll, Spieleabende, frühere Ausleihen.
  *      Der Teil hinter „#“ wird vom Browser nie an den Webhoster geschickt. Es liegt also nichts im Netz.
  *   2. Gäste öffnen den Link (leihen.html), filtern und tippen „Ausleihe anfragen“. Dann öffnet sich
  *      WhatsApp, SMS, E-Mail oder das Teilen-Menü mit einer fertigen Nachricht an dich.
@@ -16,7 +17,7 @@
  * keine echte Reservierung (zwei Personen können dasselbe Spiel anfragen; du entscheidest).
  */
 import { todayISO } from '../core/utils.js';
-import { DEFAULT_REMIND, daysSince } from './play-data.js';
+import { DEFAULT_REMIND, daysSince, addLoanLog } from './play-data.js';
 import { hasBggToken, fetchBggImages } from './game-bgg.js';
 
 const CONF_KEY = 'leeway-spielekompass-verleih';
@@ -110,22 +111,46 @@ export function imageUrl(path) {
 }
 export const shortId = (id) => String(id).replace(/-/g, '').slice(0, SHORT_ID);
 
-export function snapshotRow(g) {
+export function snapshotRow(g, { full = true } = {}) {
   return [
     shortId(g.id), g.title, g.playersMin || 0, g.playersMax || 0, g.durationMin || 0, g.durationMax || 0, g.ageMin || 0,
     g.category || '', g.mechanics || [], g.competences || [], g.loan ? 1 : 0, g.loan?.until || '', g.playersBest || '', g.year || 0, g.bggId || 0,
     imagePath(g),
+    // Ab 1.11.0: ausführliche Infos für die Detailansicht der Gäste (keine Notizen, Labels oder Namen).
+    ...(full ? detailRow(g) : []),
+  ];
+}
+
+/** Längen-Grenzen, damit der Link handlich bleibt. */
+export const TEXT_MAX = 900;
+const clip = (t, max = TEXT_MAX) => {
+  const s = String(t || '').trim().replace(/\s+\n/g, '\n');
+  return s.length > max ? s.slice(0, max - 1).replace(/\s+\S*$/, '') + ' …' : s;
+};
+const httpsUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) && String(u).length <= 300 ? String(u) : '');
+
+/** Zusatzspalten: Verlag, Beschreibung, pädagogischer Einsatz, Komplexität, Erklärvideo, eigene Erweiterungen. */
+export function detailRow(g) {
+  const owned = (g.expansions || []).filter((x) => x && x.owned && x.name).slice(0, 12).map((x) => clip(x.name, 80));
+  return [
+    clip(g.publisher, 80), clip(g.description), clip(g.pedagogy), Number(g.weight) || 0,
+    httpsUrl(g.videoUrl), clip(g.videoChannel, 60), owned,
   ];
 }
 
 export function rowToGame(r) {
-  const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img] = r;
+  const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
     category: category || '', mechanics: Array.isArray(mechanics) ? mechanics : [], competences: Array.isArray(competences) ? competences : [],
     status: lent ? 'verliehen' : 'frei', bis: bis || '', playersBest: playersBest || '', year: year || null, bggId: bggId || null,
     image: imageUrl(img),
+    publisher: String(publisher || ''), description: String(description || ''), pedagogy: String(pedagogy || ''),
+    weight: Number(weight) > 0 && Number(weight) <= 5 ? Number(weight) : null,
+    videoUrl: httpsUrl(videoUrl), videoChannel: String(videoChannel || ''),
+    expansions: Array.isArray(expansions) ? expansions.map(String).filter(Boolean) : [],
   };
 }
 
@@ -149,11 +174,11 @@ export async function fillShareImages(store, onProgress) {
 }
 
 /** Baut den Link für Gäste. Liefert { url, count, images }. */
-export async function buildShareLink(store, { titel = '', kontakt = '' } = {}) {
+export async function buildShareLink(store, { titel = '', kontakt = '', kurz = false } = {}) {
   const games = shareableGames(store).sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
-  const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map(snapshotRow) };
+  const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map((g) => snapshotRow(g, { full: !kurz })) };
   const base = new URL('leihen.html', location.href.split('#')[0]).href;
-  return { url: `${base}#${await pack(data)}`, count: games.length, images: games.filter((g) => imagePath(g)).length };
+  return { url: `${base}#${await pack(data)}`, count: games.length, images: games.filter((g) => imagePath(g)).length, kurz: !!kurz };
 }
 
 /** Liest die Momentaufnahme aus dem „#“-Teil der Gast-Seite. */
@@ -234,6 +259,9 @@ export async function acceptAnfrage(store, a) {
   if (!game) throw new Error('Dieses Spiel gibt es in der Kartei nicht mehr.');
   const existing = store.list('people').find((p) => p.name.toLowerCase() === a.name.toLowerCase());
   const person = existing || await store.create('people', { name: a.name, kind: 'person' });
-  await store.update('games', game.id, { loan: loanFromAnfrage(a, person.id) });
+  const patch = { loan: loanFromAnfrage(a, person.id) };
+  // War das Spiel an jemand anderen verliehen, bleibt diese Ausleihe in der Liste früherer Ausleihen.
+  if (game.loan && game.loan.name !== a.name) patch.loanLog = addLoanLog(game);
+  await store.update('games', game.id, patch);
   return game;
 }
