@@ -5,7 +5,7 @@
  * WICHTIG: Nach jeder Änderung an App-Dateien die Versionsnummer in CACHE erhöhen,
  * damit Geräte die neue Fassung laden.
  */
-const CACHE = 'leeway-spielekompass-v1.14.1';
+const CACHE = 'leeway-spielekompass-v1.14.2';
 
 const ASSETS = [
   './',

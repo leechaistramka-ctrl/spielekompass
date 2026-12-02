@@ -11,7 +11,7 @@ import { openDialog, fieldHTML, toast } from '../core/ui.js';
 import { putImage, getImage, imageURL, deleteImage, blobToDataURL, dataURLToBlob } from '../core/image-store.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
-  imagesPrompt, needsImage, IMG_BATCH,
+  imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH,
 } from './game-data.js';
 import { hasApiKey, recognizeGame, recognizeShelf } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
@@ -643,8 +643,17 @@ export async function applyRecognition(store, answer, ids, options = {}) {
   const changes = parseRecognition(answer, ids, options);
   if (options.info) options.info.truncated = !!changes.truncated;
   const done = [];
-  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage } of changes) {
+  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage, onlyTexts } of changes) {
     if (!store.get('games', id)) continue;
+    if (onlyTexts) {
+      // Nur leere Felder füllen: eigene Beschreibungen bleiben unangetastet.
+      const g = store.get('games', id);
+      const p = {};
+      if (patch.description && !String(g.description || '').trim()) p.description = patch.description;
+      if (patch.pedagogy && !String(g.pedagogy || '').trim()) p.pedagogy = patch.pedagogy;
+      if (Object.keys(p).length) await store.update('games', id, p);
+      continue;
+    }
     if (onlyPatch) { await store.update('games', id, patch); continue; } // z. B. nur Spielzeiten
     if (onlyImage) {
       // Nur Bild aus dem Web: Adresse merken (Verleih-Link) und als Titelbild nehmen, wenn noch keins da ist.
@@ -1061,6 +1070,15 @@ export const openImagesBatchDialog = (store) => openTextBatchDialog(store, {
   intro: 'Claude sucht im Web zu jedem Spiel ein Bild der Schachtel, am liebsten von BoardGameGeek. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Die Bilder erscheinen im Verleih-Link und als Titelbild bei Spielen ohne eigenes Foto.',
   noneText: 'Alle Spiele haben schon ein Bild aus dem Web.',
   doneText: (n, left) => `Bilder für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} ohne Bild` : ''}`,
+});
+
+/** Sammel-Auftrag „Beschreibungen ergänzen“: worum es geht und pädagogischer Einsatz, z. B. für den Verleih-Link. */
+export const openTextsBatchDialog = (store) => openTextBatchDialog(store, {
+  need: needsText, size: TEXT_BATCH, prompt: textsPrompt,
+  title: 'Beschreibungen ergänzen', againLabel: 'Beschreibungen ergänzen', applyLabel: 'Beschreibungen übernehmen',
+  intro: 'Claude schreibt zu jedem Spiel, worum es geht und wofür es sich pädagogisch eignet. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Gefüllt werden nur leere Felder; was du selbst geschrieben hast, bleibt.',
+  noneText: 'Alle Spiele haben schon eine Beschreibung.',
+  doneText: (n, left) => `Beschreibungen für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} offen` : ''}`,
 });
 
 // ================================================================= Kartei sichern

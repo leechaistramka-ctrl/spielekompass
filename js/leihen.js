@@ -486,7 +486,7 @@ $view.addEventListener('click', (e) => {
 async function start() {
   window.__leihen = { games };
   try {
-    // Kurzer Link (#k.<Kennung>.<Schlüssel>): Kartei verschlüsselt von der Website holen. Sonst steckt sie im Link.
+    // Kurzer Link (#k.<Kennung>.<Schlüssel>.<Repo>): Kartei verschlüsselt aus dem GitHub-Repo holen (Ausweichweg: Website). Sonst steckt sie im Link.
     const short = parseShortHash(location.hash);
     if (short) $view.innerHTML = '<p class="muted guest-loading">Kartei wird geladen …</p>';
     let quelle = '';

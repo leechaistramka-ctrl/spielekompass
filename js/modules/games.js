@@ -11,7 +11,7 @@ import {
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, addShelfPhotos, shelfSummary,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, addShelfPhotos, shelfSummary,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
@@ -19,7 +19,7 @@ import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, me
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
 import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath } from '../components/verleih.js';
 import {
-  getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLive, linkIdentity, shortHash, GH_TOKEN_URL,
+  getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLiveRaw, linkIdentity, shortHash, GH_TOKEN_URL,
 } from '../components/verleih-github.js';
 
 const status = (g) => g.recognition?.status || 'open';
@@ -320,15 +320,15 @@ const when = (iso) => {
 };
 
 function liveHTML() {
-  if (liveState === 'pruefen') return `<p class="small live-state" data-live><span class="spinner" aria-hidden="true"></span> Hochgeladen. Der Link funktioniert schon; deine Website zieht in ein bis zwei Minuten nach …</p>`;
-  if (liveState === 'bereit') return `<p class="small live-state is-on" data-live>${icon('check')} Auf der Website bereit. Gäste sehen jetzt den neuen Stand.</p>`;
-  if (liveState === 'wartet') return `<p class="small live-state" data-live>${icon('info')} Deine Website zeigt noch den alten Stand. Der Link funktioniert trotzdem: Gäste bekommen die Kartei dann direkt aus deinem GitHub-Repo.</p>`;
+  if (liveState === 'pruefen') return `<p class="small live-state" data-live><span class="spinner" aria-hidden="true"></span> Hochgeladen. Ich prüfe, ob Gäste schon den neuen Stand bekommen …</p>`;
+  if (liveState === 'bereit') return `<p class="small live-state is-on" data-live>${icon('check')} Für Gäste bereit. Wer den Link jetzt öffnet, sieht den neuen Stand.</p>`;
+  if (liveState === 'wartet') return `<p class="small live-state" data-live>${icon('info')} GitHub liefert noch den vorigen Stand aus. Das dauert selten länger als ein paar Minuten; Gäste, die den Link später öffnen, sehen den neuen Stand.</p>`;
   return '<p class="small live-state" data-live hidden></p>';
 }
 
 function githubSetupHTML() {
   return `<div class="verleih-setup">
-    <p class="small"><strong>Einmalig einrichten: kurzer Link über GitHub.</strong> <span class="muted">Die App legt deine Kartei verschlüsselt in dein GitHub-Repo, deine Website liefert sie aus. Lesen kann sie nur, wer den Link hat.</span></p>
+    <p class="small"><strong>Einmalig einrichten: kurzer Link über GitHub.</strong> <span class="muted">Die App legt deine Kartei verschlüsselt in dein GitHub-Repo, von dort holt die Gast-Seite sie. Lesen kann sie nur, wer den Link hat.</span></p>
     <ol class="small setup-steps">
       <li><a href="${GH_TOKEN_URL}" target="_blank" rel="noopener noreferrer">Neuen GitHub-Schlüssel anlegen</a> (bei GitHub angemeldet sein).</li>
       <li>Name: „Spielekompass Verleih“. Ablaufdatum: am besten 1 Jahr.</li>
@@ -355,7 +355,7 @@ function verleihPanelHTML(store) {
   const connected = hasGithub();
   const n = shareableGames(store).length;
   const noImg = shareableGames(store).filter((g) => !imagePath(g)).length;
-  const noText = shareableGames(store).filter((g) => !String(g.description || '').trim() && !String(g.pedagogy || '').trim()).length;
+  const noText = shareableGames(store).filter((g) => !String(g.description || '').trim()).length;
   const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
@@ -363,7 +363,8 @@ function verleihPanelHTML(store) {
       Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
     ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild.</strong> <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
-    ${noText ? `<p class="small" data-verleih-notext><strong>${esc(plural(noText, 'Spiel hat', 'Spiele haben'))} noch keine Beschreibung.</strong> <span class="muted">Gäste sehen dort nur die Eckdaten. Mit „Mit Claude erkennen“ im Spiel kommen Beschreibung und pädagogischer Einsatz dazu.</span></p>` : ''}
+    ${noText ? `<p class="small" data-verleih-notext><strong>${esc(plural(noText, 'Spiel hat', 'Spiele haben'))} noch keine Beschreibung.</strong> <span class="muted">Gäste sehen dort nur die Eckdaten. Claude ergänzt, worum es geht und wofür es sich pädagogisch eignet, ohne Zusatzkosten.</span></p>
+      <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-texte">${icon('sparkle')}<span>Beschreibungen über Claude ergänzen</span></button></div>` : ''}
     ${connected ? `<p class="api-state is-on">${icon('check')}<span>GitHub verbunden: ${esc(gh.repo)}</span></p>` : githubSetupHTML()}
     <form class="verleih-form" data-g-form="verleih">
       <div class="form-grid">
@@ -688,7 +689,8 @@ function redrawVerleih(root, store) {
 let liveTimer = null;
 function watchLive(root, store, content) {
   clearTimeout(liveTimer);
-  const { id } = linkIdentity();
+  const { id, key } = linkIdentity();
+  const { repo, branch } = getGithub();
   const started = Date.now();
   const show = () => {
     // Der Block kann inzwischen neu gezeichnet worden sein (z. B. in den Einstellungen): immer das aktuelle Element nehmen.
@@ -696,7 +698,8 @@ function watchLive(root, store, content) {
     if (el) el.outerHTML = liveHTML();
   };
   const tick = async () => {
-    if (await isLive(content, id)) { liveState = 'bereit'; show(); return; }
+    // Gäste lesen zuerst aus dem GitHub-Repo (siehe loadShort), also wird dort geprüft.
+    if (await isLiveRaw(content, { id, key, repo, branch })) { liveState = 'bereit'; show(); return; }
     if (Date.now() - started > 5 * 60 * 1000) { liveState = 'wartet'; show(); return; }
     liveTimer = setTimeout(tick, 10000);
   };
@@ -718,6 +721,11 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
+  if (a === 'verleih-texte') {
+    await openTextsBatchDialog(store);
+    redrawVerleih(root, store);
+    return;
+  }
   if (a === 'verleih-bilder') {
     await openImagesBatchDialog(store);
     redrawVerleih(root, store);

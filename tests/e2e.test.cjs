@@ -60,6 +60,14 @@ async function mockGithub(ctx) {
     }
     return json(404, { message: 'Not Found' });
   });
+  // Öffentliches Repo: Gäste lesen die Datei zuerst über raw.githubusercontent.com (ab 1.14.2).
+  state.raw = [];
+  await ctx.route('https://raw.githubusercontent.com/test/spielekompass/main/**', (route) => {
+    const k = new URL(route.request().url()).pathname.replace('/test/spielekompass/main/', '');
+    state.raw.push(k);
+    const headers = { 'access-control-allow-origin': '*', 'content-type': 'text/plain' };
+    return real.has(k) ? route.fulfill({ status: 200, headers, body: real.get(k) }) : route.fulfill({ status: 404, headers, body: '404' });
+  });
   // Die „Website“ ist der Test-Server: Hochgeladenes landet wirklich unter verleih/ (Playwright-Routen greifen
   // nicht, sobald ein Service Worker die Seite steuert). Am Ende des Laufs wird es wieder gelöscht.
   const real = new Map();
@@ -1478,7 +1486,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     const stored = [...gh.files.values()][0];
     assert(stored.startsWith('SK1.') && !/GEHEIM|Pandemie|Anna|0171/.test(stored), 'Datei bei GitHub ist nicht verschlüsselt');
     assert(!url.includes(token) && gh.auth.every((a) => a === 'Bearer ' + token), 'Schlüssel falsch verwendet');
-    await p.waitForSelector('[data-live]:has-text("Auf der Website bereit")', { timeout: 15000 });
+    await p.waitForSelector('[data-live]:has-text("Für Gäste bereit")', { timeout: 15000 });
     const backup = await p.evaluate(() => JSON.stringify(window.__leeway.store.exportData()));
     assert(!backup.includes('github_pat_'), 'GitHub-Schlüssel steht in der Sicherung');
     // Aktualisieren: gleicher Link, Datei wird überschrieben (mit sha).
@@ -1487,6 +1495,28 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(gh.puts.length === 2 && gh.puts[1].sha && gh.puts[1].path === gh.puts[0].path, 'Aktualisieren überschreibt nicht dieselbe Datei');
     await p.waitForSelector('[data-verleih-link]');
     assert((await p.inputValue('[data-verleih-link]')) === url, 'Link hat sich beim Aktualisieren geändert');
+
+    // Website liefert noch einen alten Stand aus: Gäste dürfen ihn nicht sehen, sie lesen zuerst aus dem GitHub-Repo.
+    const [, linkId, linkKey] = /#k\.([\w-]+)\.([\w-]+)\./.exec(url);
+    const stale = await p.evaluate(async (key) => (await import('./js/components/verleih-github.js')).seal({ v: 1, t: 'ALT-STAND', g: [['abc', 'Altes Spiel']] }, key), linkKey);
+    fs.writeFileSync(path.join(__dirname, '..', 'verleih', linkId + '.txt'), stale);
+    // Spiele ohne Beschreibung: Sammel-Auftrag an Claude füllt nur leere Felder.
+    assert((await p.textContent('[data-verleih-notext]')).includes('1 Spiel hat'), 'Hinweis auf fehlende Beschreibung fehlt');
+    const ids = await p.evaluate(() => Object.fromEntries(window.__leeway.store.list('games').map((x) => [x.title, x.id])));
+    await p.click('[data-g="verleih-texte"]');
+    await p.waitForSelector('dialog[open] [data-r-answer]');
+    assert((await p.textContent('dialog[open] .recog-prompt pre')).includes('Dixit') && !(await p.textContent('dialog[open] .recog-prompt pre')).includes('Pandemie'), 'Auftrag enthält falsche Spiele');
+    await p.fill('dialog[open] [data-r-answer]', '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'texte', spiele: [
+      { kennung: ids.Dixit, beschreibung: 'Bilder deuten und raten. DIXIT-TEXT', paedagogik: 'Fördert Fantasie.' },
+      { kennung: ids.Pandemie, beschreibung: 'ÜBERSCHREIBT-NICHT' }] }) + '\n```');
+    await p.click('dialog[open] [data-r="apply"]');
+    await p.waitForFunction(() => window.__leeway.store.list('games').some((x) => x.title === 'Dixit' && x.description));
+    const texts = await p.evaluate(() => window.__leeway.store.list('games').map((x) => x.title + ':' + (x.description || '') + '|' + (x.pedagogy || '')).join(' / '));
+    assert(texts.includes('DIXIT-TEXT') && texts.includes('Fördert Fantasie') && !texts.includes('ÜBERSCHREIBT-NICHT'), 'Beschreibungen falsch übernommen: ' + texts);
+    await p.waitForSelector('[data-verleih-notext]', { state: 'detached' });
+    await p.click('[data-g-form="verleih"] [type="submit"]');
+    for (let i = 0; i < 50 && gh.puts.length < 3; i++) await p.waitForTimeout(100);
+    fs.writeFileSync(path.join(__dirname, '..', 'verleih', linkId + '.txt'), stale);
 
     const g = await c.newPage();
     const errs = [];
@@ -1499,6 +1529,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert((await g.locator('.guest-card').count()) === 2, 'Anzahl Spiele falsch');
     assert((await g.textContent('.guest-card:has-text("Dixit")')).includes('verliehen bis'), 'Verliehen-Status fehlt');
     assert((await g.textContent('.guest-card:has-text("Pandemie") .guest-teaser')).includes('Gemeinsam gegen vier Seuchen'), 'Karte zeigt nicht, worum es geht');
+    assert((await g.textContent('.guest-card:has-text("Dixit") .guest-teaser')).includes('DIXIT-TEXT'), 'Ergänzte Beschreibung kommt nicht bei Gästen an');
+    assert(!html.includes('ALT-STAND') && gh.raw.length >= 1 && (await g.textContent('.guest-foot')).includes('GitHub'), 'Gast sieht den alten Stand der Website');
     // Blättern in der Detailansicht, ohne zu schließen: Pfeil und Wischen
     await g.click('.guest-card >> nth=0');
     const first = await g.textContent('dialog[open] .sheet-head h2');
