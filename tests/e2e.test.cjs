@@ -35,6 +35,8 @@ function assert(cond, msg) {
 const VERLEIH_FILES = new Set();
 process.on('exit', () => {
   for (const f of VERLEIH_FILES) { try { fs.unlinkSync(f); } catch { /* schon weg */ } }
+  // Leere Cover-Ordner der Tests wieder entfernen (echte Dateien unter verleih/ bleiben unangetastet).
+  for (const f of VERLEIH_FILES) { try { fs.rmdirSync(path.dirname(f)); } catch { /* nicht leer oder verleih/ selbst */ } }
   try { fs.rmdirSync(path.join(__dirname, '..', 'verleih')); } catch { /* nicht leer oder nicht da */ }
 });
 
