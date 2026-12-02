@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 1.14.2 – 02.12.2026
+**Gäste sehen sofort den neuen Stand, fehlende Beschreibungen lassen sich ergänzen.**
+
+- Fehler behoben: Die Website hat nach „Link aktualisieren“ weiter eine ältere Fassung der Kartei ausgeliefert, und die Gast-Seite hat diese genommen. Deshalb fehlten bei Gästen die Beschreibungen weiter. Die Gast-Seite liest die Kartei jetzt zuerst direkt aus deinem GitHub-Repo, wo sie sofort aktuell ist; die Website ist nur noch der Ausweichweg
+- Die Anzeige nach dem Aktualisieren prüft jetzt, was Gäste wirklich bekommen („Für Gäste bereit“)
+- Neu in den Einstellungen unter „Verleih-Link“: „Beschreibungen über Claude ergänzen“ für Spiele ohne Beschreibung oder pädagogischen Einsatz. Ein Text-Auftrag an deine Claude-App ohne Zusatzkosten; gefüllt werden nur leere Felder
+
 ## 1.14.1 – 02.12.2026
 **Gäste sehen, worum es geht und was das Spiel pädagogisch bringt.**
 

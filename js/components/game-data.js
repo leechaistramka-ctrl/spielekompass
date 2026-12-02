@@ -411,6 +411,29 @@ export const EXP_BATCH = 15; // so viele Spiele je Sammel-Auftrag (kleiner = Ant
 export const needsExpansions = (g) => isRecognized(g) && !!g.title && g.title !== NEW_TITLE && !g.expansionsAt && !(g.expansions || []).length;
 
 /** Text-Auftrag nur für die Erweiterungen mehrerer Spiele (ohne Fotos, kostet nichts extra). */
+// ---------------------------------------------------------------- Sammel-Auftrag: Beschreibungen
+export const TEXT_BATCH = 15; // so viele Spiele je Sammel-Auftrag
+/** Spiele ohne Beschreibung oder ohne pädagogischen Einsatz (für den Verleih-Link wichtig). */
+export const needsText = (g) => !g.sample && !!g.title && g.title !== NEW_TITLE && (!String(g.description || '').trim() || !String(g.pedagogy || '').trim());
+
+export function textsPrompt(games) {
+  const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}`).join('\n');
+  return `Ich arbeite pädagogisch mit Gesellschaftsspielen und verleihe sie. Bitte beschreibe mir jedes dieser ${games.length === 1 ? 'Spiel' : `${games.length} Spiele`}:
+${list}
+
+- beschreibung: 2 bis 3 Sätze auf Deutsch: Thema und worum es geht, so dass jemand ohne Vorwissen versteht, was man in dem Spiel tut
+- paedagogik: 1 bis 2 Sätze auf Deutsch: wofür es sich in der pädagogischen Arbeit eignet und worauf man achten sollte
+- Nutze bei Bedarf die Websuche (z. B. BoardGameGeek, Verlag). Jedes Spiel genau einmal, mit seiner Kennung.
+
+Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
+\`\`\`json
+{"${ANSWER_MARK}": 1, "auftrag": "texte", "spiele": [
+  {"kennung": "…", "beschreibung": "…", "paedagogik": "…"}
+]}
+\`\`\`
+Kennst du ein Spiel nicht sicher, lass es weg. Erfinde nichts.`;
+}
+
 // ---------------------------------------------------------------- Sammel-Auftrag: Bilder
 export const IMG_BATCH = 20; // so viele Spiele je Sammel-Auftrag
 /** Spiele ohne Bildadresse von BoardGameGeek (für den Verleih-Link). */
@@ -623,6 +646,7 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
   const onlyExpansions = data?.auftrag === 'erweiterungen';
   const onlyDuration = data?.auftrag === 'spielzeit';
   const onlyImages = data?.auftrag === 'bilder';
+  const onlyTexts = data?.auftrag === 'texte';
   const used = new Set();
   const result = [];
   items.forEach((it, n) => {
@@ -640,6 +664,16 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
       const bgg = toInt(it.bgg_id, 1, 99999999);
       if (bgg) patch.bggIdFound = bgg;
       result.push({ id, patch, onlyImage: true });
+      return;
+    }
+    if (onlyTexts) {
+      // Sammel-Auftrag: nur Beschreibung und Pädagogik (leere Felder füllt applyRecognition, vorhandene bleiben).
+      const patch = {};
+      const d = text(it.beschreibung);
+      const p = text(it.paedagogik);
+      if (d) patch.description = d;
+      if (p) patch.pedagogy = p;
+      if (Object.keys(patch).length) result.push({ id, patch, onlyTexts: true });
       return;
     }
     if (onlyDuration) {

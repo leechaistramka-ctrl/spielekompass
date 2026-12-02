@@ -189,16 +189,26 @@ export async function publishShort(data, base = location.href) {
  * Liefert true, sobald die Datei auf der Website genau dem Hochgeladenen entspricht.
  */
 export async function isLive(content, id, base = location.href) {
+  return sameText(`${fileUrl(id, base)}?t=${Date.now()}`, content);
+}
+/** Stimmt die Datei im GitHub-Repo (raw.githubusercontent.com) mit dem Hochgeladenen überein? Von dort lesen Gäste zuerst. */
+export async function isLiveRaw(content, link) {
+  if (!link?.repo) return false;
+  return sameText(`${rawUrl(link)}?t=${Date.now()}`, content, { referrerPolicy: 'no-referrer', credentials: 'omit' });
+}
+async function sameText(url, content, opts = {}) {
   try {
-    const res = await fetch(`${fileUrl(id, base)}?t=${Date.now()}`, { cache: 'no-store' });
-    return res.ok && (await res.text()).trim() === content.trim();
+    const res = await fetch(url, { cache: 'no-store', ...opts });
+    return res.ok && (await res.text()).trim() === String(content).trim();
   } catch { return false; }
 }
 
 /**
  * Gast-Seite: Kartei zu einem kurzen Link holen und entschlüsseln.
- * Zuerst von der eigenen Website (EU-Hosting). Fehlt die Datei dort noch (Website noch nicht neu gebaut, manche Hoster
- * liefern dann die Startseite statt eines Fehlers), direkt aus dem GitHub-Repo. Liefert { data, quelle: 'website'|'github' }.
+ * Ab 1.14.2 zuerst direkt aus dem GitHub-Repo: Dort liegt nach „Link aktualisieren“ sofort der neue Stand.
+ * Die Website (statichost) lieferte teils noch lange eine ältere Fassung aus, Gäste sahen dann alte Daten.
+ * Die Website ist nur noch der Ausweichweg (GitHub nicht erreichbar oder ältere Links ohne Repo-Angabe).
+ * Liefert { data, quelle: 'github'|'website' }.
  */
 export async function loadShort(link, base = location.href) {
   const get = async (url, opts) => {
@@ -209,11 +219,12 @@ export async function loadShort(link, base = location.href) {
       return text.startsWith(`${FORMAT}.`) ? { text } : { status: 'kein-format' };
     } catch { return { status: 'offline' }; }
   };
-  let got = await get(fileUrl(link.id, base), { cache: 'no-cache' });
-  let quelle = 'website';
-  if (!got.text && link.repo) {
-    const alt = await get(`${rawUrl(link)}?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
-    if (alt.text) { got = alt; quelle = 'github'; }
+  let got = { status: 'kein-repo' };
+  let quelle = 'github';
+  if (link.repo) got = await get(`${rawUrl(link)}?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
+  if (!got.text) {
+    const alt = await get(`${fileUrl(link.id, base)}?t=${Date.now()}`, { cache: 'no-store' });
+    if (alt.text || !link.repo) { got = alt; quelle = 'website'; }
   }
   if (!got.text) {
     if (got.status === 'offline') throw new Error('Die Kartei ließ sich nicht laden. Bist du online?');
