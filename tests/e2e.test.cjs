@@ -1470,7 +1470,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await p.click('[data-g-form="verleih"] [type="submit"]');
     await p.waitForSelector('[data-verleih-link]');
     const url = await p.inputValue('[data-verleih-link]');
-    assert(/\/leihen\.html#k\.[\w-]+\.[\w-]+$/.test(url) && url.length < 160, 'Kein kurzer Link: ' + url);
+    assert(/\/leihen\.html#k\.[\w-]+\.[\w-]+\.[\w-]+$/.test(url) && url.length < 200, 'Kein kurzer Link: ' + url);
     assert(gh.puts.length === 1 && /^verleih\/[\w-]+\.txt$/.test(gh.puts[0].path) && gh.puts[0].branch === 'main', 'Upload falsch: ' + JSON.stringify(gh.puts.map((x) => x.path)));
     const stored = [...gh.files.values()][0];
     assert(stored.startsWith('SK1.') && !/GEHEIM|Pandemie|Anna|0171/.test(stored), 'Datei bei GitHub ist nicht verschlüsselt');
@@ -1717,6 +1717,23 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await g.goto(BASE + 'leihen.html#k.AbCdEfGhIjKl.' + 'A'.repeat(43));
     await g.reload();
     await g.waitForSelector('.guest-card:has-text("Spiel")');
+    // Website hat die Datei noch nicht: Die Gast-Seite holt sie direkt aus dem öffentlichen GitHub-Repo.
+    const rawCalls = [];
+    await c.route('https://raw.githubusercontent.com/**', (route) => {
+      rawCalls.push(route.request().url());
+      return route.request().url().includes('/test/spielekompass/main/verleih/ZyXwVuTsRqPo.txt')
+        ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'text/plain' }, body: sealed })
+        : route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '404' });
+    });
+    const src = Buffer.from('test/spielekompass/main').toString('base64url');
+    await g.goto(BASE + 'leihen.html#k.ZyXwVuTsRqPo.' + 'A'.repeat(43) + '.' + src);
+    await g.reload();
+    await g.waitForSelector('.guest-card:has-text("Spiel")');
+    assert(rawCalls.length >= 1 && (await g.textContent('.guest-foot')).includes('GitHub'), 'Ausweichweg über GitHub nicht genutzt');
+    // Manipulierte Quelle wird ignoriert.
+    const evil = Buffer.from('../../boese/x').toString('base64url');
+    const parsed = await g.evaluate(async (h) => (await import('./js/components/verleih-github.js')).parseShortHash(h), 'k.ZyXwVuTsRqPo.' + 'A'.repeat(43) + '.' + evil);
+    assert(parsed && !parsed.repo, 'Manipulierte Quelle durchgelassen');
     await c.close();
   });
 

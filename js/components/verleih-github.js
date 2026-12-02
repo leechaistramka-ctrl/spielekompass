@@ -87,12 +87,25 @@ export async function unseal(text, key) {
 }
 
 // ---------------------------------------------------------------- Kurzer Link
-/** Teil hinter „#“: „k.<Kennung>.<Schlüssel>“. */
-export const shortHash = ({ id, key }) => `k.${id}.${key}`;
+/**
+ * Teil hinter „#“: „k.<Kennung>.<Schlüssel>.<Quelle>“. Quelle = „name/repo/zweig“ (base64url): Liefert die Website
+ * die Datei (noch) nicht aus, holt die Gast-Seite sie direkt aus dem GitHub-Repo.
+ */
+export const shortHash = ({ id, key, repo, branch }) => `k.${id}.${key}${repo ? `.${b64url(new TextEncoder().encode(`${repo}/${branch || 'main'}`))}` : ''}`;
 export function parseShortHash(hash) {
-  const m = /^#?k\.([\w-]{8,32})\.([\w-]{40,48})$/.exec(String(hash || '').trim());
-  return m ? { id: m[1], key: m[2] } : null;
+  const m = /^#?k\.([\w-]{8,32})\.([\w-]{40,48})(?:\.([\w-]{4,200}))?$/.exec(String(hash || '').trim());
+  if (!m) return null;
+  let src = null;
+  if (m[3]) {
+    try {
+      const parts = new TextDecoder().decode(fromB64url(m[3])).split('/');
+      if (parts.length === 3 && parts.every((x) => /^[\w.-]{1,100}$/.test(x) && x !== '..' && x !== '.')) src = { repo: `${parts[0]}/${parts[1]}`, branch: parts[2] };
+    } catch { /* ohne Quelle */ }
+  }
+  return { id: m[1], key: m[2], ...(src || {}) };
 }
+/** Datei direkt im öffentlichen GitHub-Repo (Ausweichweg, solange die Website sie noch nicht ausliefert). */
+export const rawUrl = ({ id, repo, branch }) => `https://raw.githubusercontent.com/${repo}/${branch || 'main'}/${VERLEIH_DIR}/${id}.txt`;
 export const fileUrl = (id, base = location.href) => new URL(`${VERLEIH_DIR}/${id}.txt`, String(base).split('#')[0]).href;
 
 // ---------------------------------------------------------------- GitHub
@@ -168,7 +181,7 @@ export async function publishShort(data, base = location.href) {
   setGithub({ sha: saved?.content?.sha || '' });
   setGithub({ at: new Date().toISOString() });
   const page = new URL('leihen.html', String(base).split('#')[0]).href;
-  return { url: `${page}#${shortHash(ident)}`, path, content };
+  return { url: `${page}#${shortHash({ ...ident, repo: g.repo, branch: g.branch })}`, path, content };
 }
 
 /**
@@ -182,13 +195,29 @@ export async function isLive(content, id, base = location.href) {
   } catch { return false; }
 }
 
-/** Gast-Seite: Kartei zu einem kurzen Link holen und entschlüsseln. */
-export async function loadShort({ id, key }, base = location.href) {
-  let res;
-  try { res = await fetch(fileUrl(id, base), { cache: 'no-cache' }); } catch {
-    throw new Error('Die Kartei ließ sich nicht laden. Bist du online?');
+/**
+ * Gast-Seite: Kartei zu einem kurzen Link holen und entschlüsseln.
+ * Zuerst von der eigenen Website (EU-Hosting). Fehlt die Datei dort noch (Website noch nicht neu gebaut, manche Hoster
+ * liefern dann die Startseite statt eines Fehlers), direkt aus dem GitHub-Repo. Liefert { data, quelle: 'website'|'github' }.
+ */
+export async function loadShort(link, base = location.href) {
+  const get = async (url, opts) => {
+    try {
+      const res = await fetch(url, opts);
+      if (!res.ok) return { status: res.status };
+      const text = (await res.text()).trim();
+      return text.startsWith(`${FORMAT}.`) ? { text } : { status: 'kein-format' };
+    } catch { return { status: 'offline' }; }
+  };
+  let got = await get(fileUrl(link.id, base), { cache: 'no-cache' });
+  let quelle = 'website';
+  if (!got.text && link.repo) {
+    const alt = await get(`${rawUrl(link)}?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
+    if (alt.text) { got = alt; quelle = 'github'; }
   }
-  if (res.status === 404) throw new Error('Diese Kartei gibt es (noch) nicht. Wurde der Link gerade erst erzeugt, in ein bis zwei Minuten noch einmal öffnen.');
-  if (!res.ok) throw new Error('Die Kartei ließ sich gerade nicht laden. Bitte später noch einmal versuchen.');
-  return unseal(await res.text(), key);
+  if (!got.text) {
+    if (got.status === 'offline') throw new Error('Die Kartei ließ sich nicht laden. Bist du online?');
+    throw new Error('Diese Kartei gibt es (noch) nicht. Wurde der Link gerade erst erzeugt, in ein bis zwei Minuten noch einmal öffnen.');
+  }
+  return { data: await unseal(got.text, link.key), quelle };
 }
