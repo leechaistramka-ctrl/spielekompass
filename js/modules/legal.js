@@ -127,7 +127,7 @@ export const datenschutz = {
 
           <p><strong>Verleih-Link (nur wenn du ihn erzeugst):</strong> Der Link zeigt eine Momentaufnahme deiner Kartei: Titel, Spielerzahl, Dauer, Alter,
           Einordnung, ob ein Spiel gerade verliehen ist und bis wann, die Adresse eines Schachtelbilds aus dem Web (meist von BoardGameGeek), Beschreibung, pädagogischen Einsatz, Verlag,
-          Komplexität, Schlagworte, die realistische Spielzeit, die Adresse des Erklärvideos und deine vorhandenen Erweiterungen sowie die Überschrift und den Kontakt, die du dafür einträgst.
+          Komplexität, Schlagworte, die realistische Spielzeit, die Adresse des Erklärvideos, die Adressen der Quellen und deine vorhandenen Erweiterungen sowie die Überschrift und den Kontakt, die du dafür einträgst.
           Deine eigenen Fotos, Notizen, Labels, Namen und die Ausleihliste sind nicht enthalten. Hast du BoardGameGeek verbunden, fragt die App beim Erzeugen fehlende Bildadressen dort ab
           (übertragen werden nur die Nummern der Spiele bei BoardGameGeek, siehe oben).</p>
           <p><strong>Kurzer Verleih-Link über GitHub (nur wenn du ihn einrichtest):</strong> Die App verschlüsselt diese Momentaufnahme auf deinem Gerät (AES-GCM, 256 Bit) und lädt sie

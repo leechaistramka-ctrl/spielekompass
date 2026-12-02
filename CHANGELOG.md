@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.14.1 – 02.12.2026
+**Gäste sehen, worum es geht und was das Spiel pädagogisch bringt.**
+
+- Fehler behoben: Eine alte Einstellung aus 1.11.0 („Kurzer Link ohne Beschreibungen“) war auf manchen Geräten noch gespeichert und hat beim kurzen Link Beschreibung, Pädagogik, Erweiterungen und Video weggelassen. Der kurze Link enthält jetzt immer alle Infos. **Bitte einmal „Link aktualisieren“ tippen**; der Link selbst bleibt gleich
+- Gäste sehen zusätzlich die Quellen (BoardGameGeek und weitere Seiten aus der Erkennung) und eine YouTube-Suche nach Erklärvideos
+- Auf jeder Karte steht schon ein kurzer Anriss, worum es im Spiel geht
+- In den Einstellungen steht, wie viele Spiele noch keine Beschreibung haben
+- Labels, Notizen und „Gespielt“ bleiben für Gäste unsichtbar
+
 ## 1.14.0 – 02.12.2026
 **Ausleihkorb für Gäste.**
 
