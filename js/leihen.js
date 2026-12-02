@@ -5,7 +5,7 @@
  * „frei“ oder „verliehen“. „Ausleihe anfragen“ erzeugt eine fertige Nachricht, die der Gast per
  * WhatsApp, SMS, E-Mail oder Teilen-Menü an die Besitzerin bzw. den Besitzer schickt.
  * Es gibt keinen Server: Die Kartei steckt im „#“-Teil des Links, der nie an den Webhoster geht.
- * Auf dem Gerät des Gastes wird nur gespeichert, was er selbst eintippt (Name), damit er ihn
+ * Auf dem Gerät des Gastes wird nur gespeichert, was er selbst eintippt (Name) und welche Spiele im Ausleihkorb liegen, damit er ihn
  * beim nächsten Mal nicht erneut eingeben muss.
  */
 import { icon } from './core/icons.js';
@@ -36,6 +36,44 @@ const foldLabel = () => {
   return `${folded ? 'Filter zeigen' : 'Filter ausblenden'}${n ? ` (${n} aktiv)` : ''}`;
 };
 
+// Ausleihkorb: gemerkte Spiele, je Kartei auf dem Gerät des Gastes (nur Kennungen).
+const KORB_KEY = 'leeway-spielekompass-gast-korb';
+let korbId = '';
+let korb = [];
+const loadKorb = () => {
+  try { const all = JSON.parse(localStorage.getItem(KORB_KEY) || '{}'); return Array.isArray(all[korbId]) ? all[korbId] : []; } catch { return []; }
+};
+const saveKorb = () => {
+  try {
+    const all = JSON.parse(localStorage.getItem(KORB_KEY) || '{}');
+    if (korb.length) all[korbId] = korb; else delete all[korbId];
+    localStorage.setItem(KORB_KEY, JSON.stringify(all));
+  } catch { /* privater Modus */ }
+};
+const inKorb = (id) => korb.includes(id);
+const korbGames = () => korb.map((id) => games.find((g) => g.id === id)).filter(Boolean);
+function toggleKorb(id) {
+  korb = inKorb(id) ? korb.filter((x) => x !== id) : [...korb, id];
+  saveKorb();
+  syncKorb();
+}
+const korbBtn = (g, cls = '') => `<button type="button" class="korb-toggle ${cls}" data-korb="${esc(g.id)}" aria-pressed="${inKorb(g.id)}" aria-label="${esc(g.title)} ${inKorb(g.id) ? 'aus dem Ausleihkorb nehmen' : 'in den Ausleihkorb legen'}">${icon(inKorb(g.id) ? 'check' : 'plus')}<span>${inKorb(g.id) ? 'Im Korb' : 'Merken'}</span></button>`;
+const korbBarHTML = () => (korb.length ? `<div class="korb-bar" role="region" aria-label="Ausleihkorb">
+    <span>${icon('list')} <strong data-korb-count>${esc(plural(korbGames().length, 'Spiel', 'Spiele'))}</strong> im Ausleihkorb</span>
+    <button type="button" class="btn btn-primary" data-korb-open>${icon('send')}<span>Ansehen und anfragen</span></button>
+  </div>` : '');
+/** Knöpfe und Leiste nach einer Änderung am Korb auffrischen (ohne die Liste neu zu zeichnen). */
+function syncKorb() {
+  document.querySelectorAll('[data-korb]').forEach((b) => {
+    const g = games.find((x) => x.id === b.dataset.korb);
+    if (g) b.outerHTML = korbBtn(g, b.classList.contains('is-big') ? 'is-big' : '');
+  });
+  const bar = $view.querySelector('[data-korb-bar]');
+  if (bar) bar.innerHTML = korbBarHTML();
+  document.body.classList.toggle('has-korb', korb.length > 0);
+  window.__leihen.korb = [...korb];
+}
+
 const getMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || '{}'); } catch { return {}; } };
 const setMe = (me) => { try { localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch { /* privater Modus */ } };
 
@@ -58,7 +96,7 @@ function coverOf(g, cls = '') {
 
 function cardHTML({ game: g, hits, ideal }) {
   const facts = [playersText(g), durationText(g), ageText(g)].filter(Boolean);
-  return `<button type="button" class="game-card guest-card" data-open="${esc(g.id)}">
+  return `<div class="guest-card-wrap">${korbBtn(g)}<button type="button" class="game-card guest-card" data-open="${esc(g.id)}">
     ${coverOf(g)}
     <div class="game-card-body">
       <h3 class="game-title">${esc(g.title)}</h3>
@@ -70,7 +108,7 @@ function cardHTML({ game: g, hits, ideal }) {
         ${ideal ? '<span class="badge is-hit">ideale Gruppengröße</span>' : ''}
       </div>
     </div>
-  </button>`;
+  </button></div>`;
 }
 
 const chip = (kind, id, label, on) =>
@@ -142,7 +180,7 @@ function render() {
       <div class="page-head-text">
         <p class="eyebrow">${icon('compass')} Spielekompass · Verleih</p>
         <h1>${esc(kartei.titel || 'Spiele ausleihen')}</h1>
-        <p class="page-intro">${esc(plural(games.length, 'Spiel', 'Spiele'))}, davon ${esc(String(frei))} frei. Tippe ein Spiel an und frage die Ausleihe an.</p>
+        <p class="page-intro">${esc(plural(games.length, 'Spiel', 'Spiele'))}, davon ${esc(String(frei))} frei. Tippe ein Spiel an, um alles darüber zu lesen. Mit „Merken“ legst du Spiele in den Ausleihkorb und fragst sie dann gesammelt an.</p>
       </div>
     </header>
     <section class="panel finder guest-finder ${folded ? 'is-folded' : ''}" aria-label="Passende Spiele finden">
@@ -153,6 +191,7 @@ function render() {
       <div class="guest-controls" id="guest-filter" data-controls ${folded ? 'hidden' : ''}>${controlsHTML()}</div>
     </section>
     <div data-results>${resultsHTML()}</div>
+    <div data-korb-bar>${korbBarHTML()}</div>
     <p class="small muted guest-foot">Stand der Kartei: ${esc(kartei.stand ? formatDate(kartei.stand) : '–')}. Was danach verliehen wurde, siehst du hier nicht; die Antwort auf deine Anfrage zählt.
       Ein Werkzeug von LEEWAY Studio. Diese Seite setzt keine Cookies und zählt keine Besuche. ${imageHosts().length ? `Die Titelbilder lädt dein Browser direkt von ${esc(imageHosts().join(', '))}; dabei werden deine IP-Adresse und Browserangaben übertragen, aber nicht, von welcher Seite du kommst.` : 'Sie überträgt nichts.'}${kartei.kurz ? ` Die Kartei kommt verschlüsselt ${kartei.quelle === 'github' ? 'aus einem GitHub-Repo (GitHub Inc., USA)' : 'von dieser Website'} und wird erst in deinem Browser mit dem Schlüssel aus dem Link lesbar.` : ''}</p>`;
 }
@@ -220,7 +259,8 @@ function openGame(start) {
       <button type="button" class="btn btn-icon btn-ghost" data-pager="next" aria-label="Nächstes Spiel">${icon('chevron-right')}</button>
     </nav>` : ''}
     <span class="spacer"></span>
-    <button type="button" class="btn btn-primary" data-ask>${icon('send')}<span>Ausleihe anfragen</span></button></footer>`);
+    <span data-detail-korb></span>
+    <button type="button" class="btn btn-ghost" data-ask>${icon('send')}<span>Nur dieses anfragen</span></button></footer>`);
   const body = dlg.querySelector('.sheet-body');
   const show = (i, dir = 0) => {
     pos = (i + order.length) % order.length;
@@ -233,12 +273,15 @@ function openGame(start) {
     const p = dlg.querySelector('[data-pager-pos]');
     if (p) p.textContent = `${pos + 1} von ${order.length}`;
     window.__leihen.detail = g.id;
+    dlg.querySelector('[data-detail-korb]').innerHTML = korbBtn(g, 'is-big');
   };
   show(pos);
   dlg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-pager]');
     if (b) show(pos + (b.dataset.pager === 'next' ? 1 : -1), b.dataset.pager === 'next' ? 1 : -1);
-    if (e.target.closest('[data-ask]')) { const g = order[pos]; dlg.close(); openRequest(g); }
+    if (e.target.closest('[data-ask]')) { const g = order[pos]; dlg.close(); openRequest([g]); }
+    const k = e.target.closest('[data-korb]');
+    if (k) toggleKorb(k.dataset.korb);
   });
   dlg.addEventListener('keydown', (e) => {
     if (e.target.matches('input, textarea')) return;
@@ -263,30 +306,65 @@ function openGame(start) {
   }, { passive: true });
 }
 
-function openRequest(g) {
+/** Ausleihkorb: Auswahl prüfen, einzelne Spiele herausnehmen, dann gesammelt anfragen. */
+function openKorb() {
+  const dlg = openDialog({ title: 'Dein Ausleihkorb', subtitle: '', className: 'sheet-korb', bodyHTML: '' });
+  dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
+    <button type="button" class="btn btn-ghost" data-close>Weiter stöbern</button>
+    <button type="button" class="btn btn-primary" data-korb-ask>${icon('send')}<span></span></button></footer>`);
+  const body = dlg.querySelector('.sheet-body');
+  const draw = () => {
+    const list = korbGames();
+    body.innerHTML = list.length ? `
+      <ul class="korb-list">${list.map((g) => `<li class="korb-item">
+        ${coverOf(g, 'cover-mini')}
+        <div><strong>${esc(g.title)}</strong><br>${statusBadge(g)}
+          <span class="small muted">${esc([playersText(g), durationText(g), ageText(g)].filter(Boolean).join(' · '))}</span></div>
+        <button type="button" class="btn btn-icon btn-quiet" data-korb-remove="${esc(g.id)}" aria-label="${esc(g.title)} herausnehmen">${icon('trash')}</button>
+      </li>`).join('')}</ul>
+      ${list.some((g) => g.status === 'verliehen') ? '<p class="hint small">Ein Spiel ist laut Kartei gerade verliehen. Du kannst es trotzdem anfragen, am besten für einen späteren Zeitraum.</p>' : ''}`
+      : emptyStateHTML({ iconName: 'list', title: 'Dein Ausleihkorb ist leer', text: 'Tippe bei einem Spiel auf „Merken“.' });
+    const ask = dlg.querySelector('[data-korb-ask]');
+    ask.disabled = !list.length;
+    ask.querySelector('span').textContent = list.length > 1 ? `${list.length} Spiele anfragen` : 'Anfragen';
+  };
+  draw();
+  dlg.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-korb-remove]');
+    if (r) { toggleKorb(r.dataset.korbRemove); draw(); }
+    if (e.target.closest('[data-korb-ask]') && korbGames().length) { const list = korbGames(); dlg.close(); openRequest(list, { fromKorb: true }); }
+  });
+}
+
+/** Anfrage für ein Spiel oder mehrere (aus dem Ausleihkorb): Name, Zeitraum, Nachricht. */
+function openRequest(list, { fromKorb = false } = {}) {
   const me = getMe();
-  const hint = g.status === 'verliehen'
-    ? `Laut Kartei gerade verliehen${g.bis ? ` bis ${shortDate(g.bis)}` : ''}. Wähle am besten einen späteren Zeitraum.`
+  const lent = list.filter((g) => g.status === 'verliehen');
+  const hint = lent.length
+    ? (list.length === 1
+      ? `Laut Kartei gerade verliehen${lent[0].bis ? ` bis ${shortDate(lent[0].bis)}` : ''}. Wähle am besten einen späteren Zeitraum.`
+      : `Laut Kartei gerade verliehen: ${lent.map((g) => g.title).join(', ')}.`)
     : '';
   openFormDialog({
-    title: 'Ausleihe anfragen',
-    subtitle: g.title,
+    title: list.length > 1 ? `${list.length} Spiele anfragen` : 'Ausleihe anfragen',
+    subtitle: list.length > 1 ? list.map((g) => g.title).join(', ') : list[0].title,
     submitLabel: 'Nachricht vorbereiten',
     fields: [
       { name: 'name', label: 'Dein Name', required: true, maxlength: 60, default: me.name || '', placeholder: 'z. B. Anna Schmidt', autofocus: true, wide: true },
       { name: 'von', label: 'Von', type: 'date', required: true, default: todayISO() },
       { name: 'bis', label: 'Bis', type: 'date', required: true, default: addDaysISO(14) },
-      { name: 'nachricht', label: 'Nachricht', type: 'textarea', wide: true, rows: 3, maxlength: 500, placeholder: 'Wofür brauchst du das Spiel? (optional)', hint },
+      { name: 'nachricht', label: 'Nachricht', type: 'textarea', wide: true, rows: 3, maxlength: 500, placeholder: list.length > 1 ? 'Wofür brauchst du die Spiele? (optional)' : 'Wofür brauchst du das Spiel? (optional)', hint },
     ],
     onSubmit: async (d) => {
       const name = (d.name || '').trim();
       if (!name) throw new Error('Bitte deinen Namen angeben.');
       if (!d.von || !d.bis) throw new Error('Bitte einen Zeitraum wählen.');
       if (d.bis < d.von) throw new Error('„Bis“ liegt vor „Von“.');
-      const a = { gameId: g.id, gameTitle: g.title, name, von: d.von, bis: d.bis, nachricht: (d.nachricht || '').trim() };
+      const items = list.map((g) => ({ gameId: g.id, gameTitle: g.title }));
+      const a = { items, gameId: items[0].gameId, gameTitle: items[0].gameTitle, name, von: d.von, bis: d.bis, nachricht: (d.nachricht || '').trim() };
       setMe({ name });
       const text = anfrageText(a, anfrageLink(await encodeAnfrage(a)), { kurz: shortDate });
-      setTimeout(() => openSend(g, text), 0);
+      setTimeout(() => openSend(list, text, { fromKorb }), 0);
     },
   });
 }
@@ -305,16 +383,17 @@ function sendOptions(text, subject) {
   return out;
 }
 
-function openSend(g, text) {
+function openSend(list, text, { fromKorb = false } = {}) {
   const k = kartei.kontakt;
-  const opts = sendOptions(text, `Ausleihe: ${g.title}`);
+  const what = list.length > 1 ? `${list.length} Spiele` : list[0].title;
+  const opts = sendOptions(text, `Ausleihe: ${what}`);
   // Hervorgehoben wird der passende Weg: E-Mail-Adresse → E-Mail, Nummer → WhatsApp, ohne Kontakt → Teilen-Menü.
   const art = kontaktArt(k);
   const main = art === 'mail' ? 'mail' : art === 'tel' || !navigator.share ? 'whatsapp' : 'share';
   const cls = (id) => (id === main ? 'btn-primary' : 'btn-ghost');
   const dlg = openDialog({
     title: 'Anfrage abschicken',
-    subtitle: g.title,
+    subtitle: what,
     className: 'sheet-send',
     bodyHTML: `
       <p>${k ? `Schick die Nachricht an <strong>${esc(k)}</strong>.` : 'Schick die Nachricht an die Person, von der du den Link hast.'} Erst damit ist die Anfrage angekommen.</p>
@@ -325,7 +404,13 @@ function openSend(g, text) {
       </div>
       <details class="small muted"><summary>Nachricht ansehen</summary><pre class="send-text" data-send-text>${esc(text)}</pre></details>`,
   });
-  const done = () => { if (g.status === 'frei') g.angefragt = true; refresh(); };
+  // Verschickt (oder kopiert): als angefragt markieren; aus dem Korb angefragte Spiele verlassen den Korb.
+  const done = () => {
+    list.forEach((g) => { if (g.status === 'frei') g.angefragt = true; });
+    if (fromKorb) { korb = korb.filter((id) => !list.some((g) => g.id === id)); saveKorb(); }
+    refresh();
+    syncKorb();
+  };
   dlg.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-send]');
     if (!b) return;
@@ -343,6 +428,9 @@ $view.addEventListener('input', (e) => {
   if (e.target.matches('[data-search]')) { filter.query = e.target.value; $view.querySelector('[data-results]').innerHTML = resultsHTML(); }
 });
 $view.addEventListener('click', (e) => {
+  const kb = e.target.closest('[data-korb]');
+  if (kb) { toggleKorb(kb.dataset.korb); return; }
+  if (e.target.closest('[data-korb-open]')) { openKorb(); return; }
   const fold = e.target.closest('[data-fold]');
   if (fold) {
     folded = !folded;
@@ -399,6 +487,7 @@ async function start() {
       quelle = res.quelle;
     } else kartei = await readShareLink(location.hash);
     kartei.kurz = !!short;
+    korbId = short ? short.id : `lang-${kartei.stand}-${kartei.titel}`;
     kartei.quelle = quelle;
   } catch (err) {
     $view.innerHTML = emptyStateHTML({ iconName: 'info', title: 'Die Kartei lässt sich nicht öffnen', text: err.message });
@@ -406,7 +495,9 @@ async function start() {
   }
   games = kartei.games;
   window.__leihen.games = games;
+  korb = loadKorb().filter((id) => games.some((g) => g.id === id));
   render();
+  syncKorb();
   document.documentElement.classList.add('is-ready');
 }
 

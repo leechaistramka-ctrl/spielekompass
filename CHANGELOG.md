@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.14.0 – 02.12.2026
+**Ausleihkorb für Gäste.**
+
+- Gäste merken sich Spiele mit „Merken“, an jeder Karte oder in der Detailansicht. Unten erscheint der Ausleihkorb mit der Zahl der Spiele
+- „Ansehen und anfragen“ zeigt die Auswahl noch einmal; einzelne Spiele lassen sich herausnehmen. Dann Name, Zeitraum und Nachricht eingeben und alles als eine Nachricht verschicken. Der Korb bleibt beim Neuladen erhalten
+- Bei dir öffnet sich die „Gesammelte Ausleihanfrage“ mit allen Spielen zum Abhaken. Angehakte werden mit einem Tipp verliehen
+- Einzelne Spiele lassen sich weiterhin direkt anfragen („Nur dieses anfragen“)
+
 ## 1.13.1 – 02.12.2026
 - Kurzer Verleih-Link funktioniert sofort: Liefert die Website die Kartei noch nicht aus, holt die Gast-Seite sie direkt (verschlüsselt) aus dem GitHub-Repo. Dafür steht im Link zusätzlich, aus welchem Repo sie kommt. **Bitte den Link einmal neu kopieren und verschicken**; der bisherige funktioniert nur, sobald die Website die Datei ausliefert
 

@@ -7,7 +7,7 @@
  */
 import { icon } from '../core/icons.js';
 import { esc, plural, todayISO, formatDate } from '../core/utils.js';
-import { decodeAnfrage, findGame, acceptAnfrage } from './verleih.js';
+import { decodeAnfrage, findGame, acceptAnfrage, anfrageItems } from './verleih.js';
 import { openDialog, toast } from '../core/ui.js';
 import { navigate } from '../core/router.js';
 import { coverHTML, hydrateCovers } from './game-ui.js';
@@ -120,33 +120,58 @@ export function openLoanDialog(store, game) {
 export async function openAnfrageDialog(store, code) {
   let a;
   try { a = await decodeAnfrage(code); } catch (err) { toast(err.message, 'danger'); return null; }
-  const game = findGame(store, a);
   const kurz = (iso) => formatDate(iso, { day: 'numeric', month: 'long' });
-  const busy = game?.loan && game.loan.name !== a.name;
-  const dlg = openDialog({
-    title: 'Ausleihanfrage',
-    subtitle: a.gameTitle || game?.title || '',
-    className: 'sheet-anfrage',
-    bodyHTML: `
-      <p><strong>${esc(a.name)}</strong> möchte <strong>${esc(game?.title || a.gameTitle)}</strong> ausleihen,<br>vom ${esc(kurz(a.von))} bis ${esc(kurz(a.bis))}.</p>
-      ${a.nachricht ? `<p><q>${esc(a.nachricht)}</q></p>` : ''}
-      ${!game ? '<p class="badge due-danger">Dieses Spiel gibt es in deiner Kartei nicht mehr.</p>' : ''}
-      ${busy ? `<p class="badge due-warn">Gerade verliehen an ${esc(game.loan.name)}. „Annehmen“ ersetzt diesen Eintrag.</p>` : ''}
-      ${game?.loan && !busy ? '<p class="badge due-warn">Schon an diese Person verliehen.</p>' : ''}
-      <p class="hint small">Annehmen trägt den Verleih mit Rückgabedatum ein. Eine Antwort an ${esc(a.name)} schickst du selbst, z. B. in derselben Unterhaltung. Wer deinen Verleih-Link hat, sieht die Änderung erst mit einem neuen Link.</p>`,
+  // Jedes Spiel der Anfrage (eines oder mehrere aus dem Ausleihkorb) mit dem passenden Spiel der Kartei.
+  const rows = anfrageItems(a).map((item, i) => {
+    const game = findGame(store, { ...a, ...item });
+    const busy = !!(game?.loan && game.loan.name !== a.name);
+    return { i, item, game, busy, same: !!(game?.loan && !busy) };
   });
+  const multi = rows.length > 1;
+  const note = (r) => (!r.game ? '<span class="badge due-danger">Gibt es in deiner Kartei nicht mehr</span>'
+    : r.busy ? `<span class="badge due-warn">Gerade verliehen an ${esc(r.game.loan.name)}${multi ? '' : '. „Annehmen“ ersetzt diesen Eintrag.'}</span>`
+      : r.same ? '<span class="badge due-warn">Schon an diese Person verliehen.</span>' : '');
+  const dlg = openDialog({
+    title: multi ? 'Gesammelte Ausleihanfrage' : 'Ausleihanfrage',
+    subtitle: multi ? `${rows.length} Spiele` : (a.gameTitle || rows[0].game?.title || ''),
+    className: 'sheet-anfrage',
+    bodyHTML: multi ? `
+      <p><strong>${esc(a.name)}</strong> möchte diese Spiele ausleihen,<br>vom ${esc(kurz(a.von))} bis ${esc(kurz(a.bis))}:</p>
+      <ul class="anfrage-list">${rows.map((r) => `<li><label class="anfrage-item ${r.game ? '' : 'is-missing'}">
+        <input type="checkbox" data-anfrage-item="${r.i}" ${r.game ? 'checked' : 'disabled'}>
+        <span><strong>${esc(r.game?.title || r.item.gameTitle)}</strong>${note(r) ? `<br>${note(r)}` : ''}</span></label></li>`).join('')}</ul>
+      ${a.nachricht ? `<p><q>${esc(a.nachricht)}</q></p>` : ''}
+      <p class="hint small">Hake ab, was du verleihst. Bereits verliehene Spiele werden dabei auf ${esc(a.name)} umgetragen. Eine Antwort schickst du selbst, z. B. in derselben Unterhaltung. Wer deinen Verleih-Link hat, sieht die Änderung, sobald du ihn aktualisierst.</p>`
+      : `
+      <p><strong>${esc(a.name)}</strong> möchte <strong>${esc(rows[0].game?.title || a.gameTitle)}</strong> ausleihen,<br>vom ${esc(kurz(a.von))} bis ${esc(kurz(a.bis))}.</p>
+      ${a.nachricht ? `<p><q>${esc(a.nachricht)}</q></p>` : ''}
+      ${note(rows[0]) ? `<p>${note(rows[0])}</p>` : ''}
+      <p class="hint small">Annehmen trägt den Verleih mit Rückgabedatum ein. Eine Antwort an ${esc(a.name)} schickst du selbst, z. B. in derselben Unterhaltung. Wer deinen Verleih-Link hat, sieht die Änderung, sobald du ihn aktualisierst.</p>`,
+  });
+  const any = rows.some((r) => r.game);
   dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
     <button type="button" class="btn btn-ghost" data-close>Später</button>
-    ${game ? `<button type="button" class="btn btn-primary" data-anfrage-ok>${icon('check')}<span>Annehmen und verleihen</span></button>` : ''}</footer>`);
-  dlg.querySelector('[data-anfrage-ok]')?.addEventListener('click', async (e) => {
-    e.currentTarget.disabled = true;
+    ${any ? `<button type="button" class="btn btn-primary" data-anfrage-ok>${icon('check')}<span></span></button>` : ''}</footer>`);
+  const ok = dlg.querySelector('[data-anfrage-ok]');
+  const chosen = () => (multi ? rows.filter((r) => r.game && dlg.querySelector(`[data-anfrage-item="${r.i}"]`)?.checked) : rows.filter((r) => r.game));
+  const sync = () => {
+    if (!ok) return;
+    const n = chosen().length;
+    ok.disabled = !n;
+    ok.querySelector('span').textContent = multi ? (n ? `${plural(n, 'Spiel', 'Spiele')} verleihen` : 'Nichts ausgewählt') : 'Annehmen und verleihen';
+  };
+  sync();
+  dlg.addEventListener('change', sync);
+  ok?.addEventListener('click', async () => {
+    ok.disabled = true;
     try {
-      const g = await acceptAnfrage(store, a);
+      const done = [];
+      for (const r of chosen()) done.push(await acceptAnfrage(store, a, r.item));
       dlg.close();
-      toast(`${g.title}: verliehen an ${a.name} bis ${kurz(a.bis)}`);
+      toast(done.length === 1 ? `${done[0].title}: verliehen an ${a.name} bis ${kurz(a.bis)}` : `${plural(done.length, 'Spiel', 'Spiele')} verliehen an ${a.name} bis ${kurz(a.bis)}`);
     } catch (err) {
       toast(err.message, 'danger');
-      e.currentTarget.disabled = false;
+      ok.disabled = false;
     }
   });
   return dlg;

@@ -210,10 +210,17 @@ export async function readShareLink(hash) {
 }
 
 // ---------------------------------------------------------------- Anfrage
-/** Anfrage → Code (für Link und Nachricht). */
-export const encodeAnfrage = (a) => pack({
-  v: LINK_VERSION, g: a.gameId, t: a.gameTitle, n: a.name, von: a.von, bis: a.bis, m: a.nachricht || '', at: todayISO(),
-});
+/** Spiele einer Anfrage: mehrere aus dem Ausleihkorb (items) oder eines (gameId, gameTitle). */
+export const anfrageItems = (a) => (Array.isArray(a.items) && a.items.length ? a.items : [{ gameId: a.gameId, gameTitle: a.gameTitle }]);
+
+/** Anfrage → Code (für Link und Nachricht). Bei mehreren Spielen zusätzlich gs = [[Kennung, Titel], …]. */
+export const encodeAnfrage = (a) => {
+  const items = anfrageItems(a);
+  return pack({
+    v: LINK_VERSION, g: items[0].gameId, t: items[0].gameTitle, n: a.name, von: a.von, bis: a.bis, m: a.nachricht || '', at: todayISO(),
+    ...(items.length > 1 ? { gs: items.map((x) => [x.gameId, x.gameTitle]) } : {}),
+  });
+};
 
 /** Anfrage-Link zurück in die App des Besitzers. */
 export function anfrageLink(code, base = location.href) {
@@ -226,8 +233,13 @@ export async function decodeAnfrage(code) {
   let d;
   try { d = await unpack(code); } catch { throw new Error('Diese Anfrage ist beschädigt. Bitte die ganze Nachricht kopieren.'); }
   if (!d || typeof d.g !== 'string' || !d.n || !isDate(d.von) || !isDate(d.bis)) throw new Error('Diese Anfrage ist unvollständig.');
+  const items = (Array.isArray(d.gs) ? d.gs : [[d.g, d.t]])
+    .filter((x) => Array.isArray(x) && typeof x[0] === 'string')
+    .slice(0, 30)
+    .map(([id, t]) => ({ gameId: id.slice(0, 40), gameTitle: String(t || '').slice(0, 120) }));
+  if (!items.length) throw new Error('Diese Anfrage ist unvollständig.');
   return {
-    gameId: d.g.slice(0, 40), gameTitle: String(d.t || '').slice(0, 120), name: String(d.n).trim().slice(0, 60),
+    items, gameId: items[0].gameId, gameTitle: items[0].gameTitle, name: String(d.n).trim().slice(0, 60),
     von: d.von, bis: d.bis < d.von ? d.von : d.bis, nachricht: String(d.m || '').slice(0, 500), at: isDate(d.at) ? d.at : '',
     code,
   };
@@ -242,8 +254,11 @@ export function findAnfrageCode(text) {
 
 /** Die fertige Nachricht, die der Gast verschickt. */
 export function anfrageText(a, link, { kurz = (iso) => iso } = {}) {
+  const items = anfrageItems(a);
   return [
-    `Hallo! Ich würde gern „${a.gameTitle}“ vom ${kurz(a.von)} bis ${kurz(a.bis)} ausleihen.`,
+    items.length > 1
+      ? `Hallo! Ich würde gern diese ${items.length} Spiele vom ${kurz(a.von)} bis ${kurz(a.bis)} ausleihen:\n${items.map((x) => `• ${x.gameTitle}`).join('\n')}`
+      : `Hallo! Ich würde gern „${items[0].gameTitle}“ vom ${kurz(a.von)} bis ${kurz(a.bis)} ausleihen.`,
     a.nachricht ? `\n${a.nachricht}` : '',
     `\nViele Grüße\n${a.name}`,
     `\n\nZum Übernehmen in den Spielekompass:\n${link}`,
@@ -269,8 +284,9 @@ export function loanFromAnfrage(a, personId, today = todayISO()) {
   };
 }
 
-/** Annehmen: Person anlegen bzw. finden und Spiel als verliehen eintragen. */
-export async function acceptAnfrage(store, a) {
+/** Annehmen: Person anlegen bzw. finden und Spiel als verliehen eintragen. item = eines der Spiele aus dem Ausleihkorb. */
+export async function acceptAnfrage(store, a, item = null) {
+  if (item) a = { ...a, gameId: item.gameId, gameTitle: item.gameTitle };
   const game = findGame(store, a);
   if (!game) throw new Error('Dieses Spiel gibt es in der Kartei nicht mehr.');
   const existing = store.list('people').find((p) => p.name.toLowerCase() === a.name.toLowerCase());
