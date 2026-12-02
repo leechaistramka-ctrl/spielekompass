@@ -292,16 +292,35 @@ export async function publishShort(data, { base = location.href, onProgress = nu
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  for (const w of wanted) if (ok.has(w.name)) w.r[COVER_ROW] = `@${w.name}`;
+  // Alle gewünschten Cover stehen in der Kartei. Was der Browser nicht kopieren durfte (z. B. BoardGameGeek erlaubt
+  // das nicht), holt die GitHub-Action (tools/verleih-cover.mjs) über einen verschlüsselten Auftrag nach.
+  for (const w of wanted) w.r[COVER_ROW] = `@${w.name}`;
+  const pending = [...new Map(wanted.filter((w) => !ok.has(w.name)).map((w) => [w.name, { name: w.name, url: w.url }])).values()];
+  if (pending.length) files[`${VERLEIH_DIR}/${ident.id}/auftrag.txt`] = await seal({ v: 1, jobs: pending }, ident.key);
   const content = await seal({ ...data, g: rows }, ident.key);
   files[path] = content;
   await commitFiles(g, files, 'Verleih-Link aktualisiert (Spielekompass)');
-  setGithub({ at: new Date().toISOString(), sha: '' });
+  setGithub({ at: new Date().toISOString(), sha: '', coversWanted: new Set(wanted.map((w) => w.name)).size, coversPending: pending.length });
   const page = new URL('leihen.html', String(base).split('#')[0]).href;
   return {
     url: `${page}#${shortHash({ ...ident, repo: g.repo, branch: g.branch })}`, path, content,
-    covers: wanted.filter((w) => ok.has(w.name)).length, missing: wanted.filter((w) => !ok.has(w.name)).length,
+    covers: new Set(wanted.filter((w) => ok.has(w.name)).map((w) => w.name)).size, pending: pending.length,
   };
+}
+
+/**
+ * Stand der Cover-Action (verleih/<Kennung>/status.json, nur Zahlen, unverschlüsselt).
+ * Liefert null, solange es noch keinen gibt, sonst { stand: 'fertig'|'kein-schluessel'|'schluessel-falsch', fertig, alle, fehlt, at }.
+ */
+export async function coverStatus() {
+  const g = getGithub();
+  if (!g.repo || !g.id) return null;
+  try {
+    const res = await fetch(`https://raw.githubusercontent.com/${g.repo}/${g.branch || 'main'}/${VERLEIH_DIR}/${g.id}/status.json?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
+    if (!res.ok) return null;
+    const st = await res.json();
+    return st && typeof st === 'object' ? st : null;
+  } catch { return null; }
 }
 
 /**

@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.15.1 – 02.12.2026
+**Cover kommen jetzt wirklich an: GitHub holt sie selbst.**
+
+- Fehler behoben: BoardGameGeek (und viele Verlage) erlauben dem iPad nicht, ihre Bilder zu kopieren. Deshalb kam beim Aktualisieren kein Cover im Repo an, und Gäste sahen gar keine Bilder mehr
+- Neu: Was das Gerät nicht kopieren darf, holt ein automatischer Ablauf in deinem Repo (GitHub Actions, kostenlos). Die App legt dafür einen verschlüsselten Auftrag ab; GitHub lädt die Bilder, verkleinert sie auf 400 Pixel und verschlüsselt sie mit dem Schlüssel aus deinem Link
+- Einmal einrichten: Den Schlüssel als Geheimnis „VERLEIH_SCHLUESSEL“ bei GitHub hinterlegen. Die App zeigt die Schritte mit Kopier-Knöpfen unter „Verleih-Link“
+- Unter „Verleih-Link“ steht, wie viele Cover fertig sind
+- Im öffentlichen Protokoll der Action stehen nur Zahlen, keine Spiele oder Adressen
+
 ## 1.15.0 – 02.12.2026
 **Cover für Gäste aus deinem eigenen Repo, verschlüsselt.**
 

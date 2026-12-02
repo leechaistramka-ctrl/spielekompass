@@ -19,7 +19,7 @@ import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, me
 import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
 import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath, imageUrl } from '../components/verleih.js';
 import {
-  getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLiveRaw, linkIdentity, shortHash, GH_TOKEN_URL,
+  getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLiveRaw, linkIdentity, coverStatus, shortHash, GH_TOKEN_URL,
 } from '../components/verleih-github.js';
 
 const status = (g) => g.recognition?.status || 'open';
@@ -326,6 +326,54 @@ function liveHTML() {
   return '<p class="small live-state" data-live hidden></p>';
 }
 
+// Stand der Cover (GitHub holt sie, wenn der Browser sie nicht kopieren darf). null = noch unbekannt.
+let coverState = null;
+let coverTimer = null;
+const SECRET_NAME = 'VERLEIH_SCHLUESSEL';
+
+function coverStateHTML() {
+  const g = getGithub();
+  if (!g.repo || !g.at || !g.coversWanted) return '';
+  const st = coverState;
+  const current = st && st.at && st.at >= g.at;
+  const setup = (open) => `<details class="small verleih-more cover-setup" ${open ? 'open' : ''}><summary>Cover über GitHub holen lassen (einmal einrichten)</summary>
+    <p class="muted">BoardGameGeek und viele Verlage erlauben deinem Gerät nicht, ihre Bilder zu kopieren. Deshalb holt GitHub die Cover selbst, verkleinert und verschlüsselt sie.
+      Dafür braucht GitHub den Schlüssel aus deinem Link. GitHub bewahrt ihn verschlüsselt auf und zeigt ihn niemandem.</p>
+    <ol class="setup-steps">
+      <li><a href="https://github.com/${esc(g.repo)}/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Neues Geheimnis bei GitHub anlegen</a> (bei GitHub angemeldet sein).</li>
+      <li>Bei „Name“ eintragen: <strong>${SECRET_NAME}</strong> <button type="button" class="btn btn-quiet btn-small" data-g="verleih-secret-name">${icon('copy')}<span>Name kopieren</span></button></li>
+      <li>Bei „Secret“ den Schlüssel einfügen: <button type="button" class="btn btn-ghost btn-small" data-g="verleih-key-copy">${icon('copy')}<span>Schlüssel kopieren</span></button></li>
+      <li>„Add secret“ tippen. Danach hier noch einmal „Link aktualisieren“.</li>
+    </ol></details>`;
+  if (current && st.stand === 'fertig') {
+    return `<p class="small live-state ${st.fertig >= st.alle ? 'is-on' : ''}">${icon(st.fertig >= st.alle ? 'check' : 'info')} Cover: ${esc(String(st.fertig))} von ${esc(String(st.alle))} bereit${st.fehlt ? ` · ${esc(plural(st.fehlt, 'Bild ließ', 'Bilder ließen'))} sich nicht laden` : ''}.</p>${setup(false)}`;
+  }
+  if (current && (st.stand === 'kein-schluessel' || st.stand === 'schluessel-falsch')) {
+    return `<p class="small live-state">${icon('info')} <strong>${st.stand === 'kein-schluessel' ? 'Cover fehlen noch: Bitte einmal den Schlüssel bei GitHub hinterlegen.' : 'Cover fehlen noch: Der Schlüssel bei GitHub passt nicht zu deinem Link. Bitte das Geheimnis neu anlegen.'}</strong></p>${setup(true)}`;
+  }
+  if (g.coversPending) {
+    return `<p class="small live-state"><span class="spinner" aria-hidden="true"></span> GitHub holt gerade ${esc(plural(g.coversPending, 'Cover', 'Cover'))}. Das dauert meist 1 bis 3 Minuten.</p>${setup(!st)}`;
+  }
+  return `<p class="small live-state is-on">${icon('check')} Alle Cover sind bereit.</p>`;
+}
+function showCoverState() {
+  const el = document.querySelector('#verbindung-verleih [data-cover-state]');
+  if (el) el.innerHTML = coverStateHTML();
+}
+/** Stand der Cover nachsehen; nach dem Hochladen alle 15 s, bis GitHub fertig ist (höchstens 10 Minuten). */
+function watchCovers(poll = false) {
+  clearTimeout(coverTimer);
+  const started = Date.now();
+  const tick = async () => {
+    coverState = await coverStatus();
+    showCoverState();
+    const g = getGithub();
+    const done = coverState?.at && coverState.at >= (g.at || '');
+    if (poll && g.coversPending && !done && Date.now() - started < 10 * 60 * 1000) coverTimer = setTimeout(tick, 15000);
+  };
+  tick();
+}
+
 function githubSetupHTML() {
   return `<div class="verleih-setup">
     <p class="small"><strong>Einmalig einrichten: kurzer Link über GitHub.</strong> <span class="muted">Die App legt deine Kartei verschlüsselt in dein GitHub-Repo, von dort holt die Gast-Seite sie. Lesen kann sie nur, wer den Link hat.</span></p>
@@ -380,6 +428,7 @@ function verleihPanelHTML(store) {
         <button type="button" class="btn btn-primary" data-g="verleih-copy">${icon('copy')}<span>Kopieren</span></button></div>
       <p class="small muted" data-verleih-stand>Zuletzt aktualisiert: ${esc(when(gh.at))} · ${esc(plural(n, 'Spiel', 'Spiele'))}</p>
       ${liveHTML()}
+      <div data-cover-state>${coverStateHTML()}</div>
       <div class="btn-row">
         ${navigator.share ? `<button type="button" class="btn btn-ghost" data-g="verleih-share">${icon('share')}<span>Teilen …</span></button>` : ''}
         <a class="btn btn-ghost" href="${esc(link)}" target="_blank" rel="noopener">${icon('search')}<span>Ansehen wie Gäste</span></a>
@@ -590,6 +639,7 @@ export function mountConnections(root, store) {
   const host = root.querySelector('[data-api]');
   const redraw = () => { host.innerHTML = apiPanelHTML(store); };
   redraw();
+  if (hasGithub() && getGithub().coversWanted) watchCovers(!!getGithub().coversPending);
   host.addEventListener('submit', async (e) => {
     if (e.target.dataset.gForm === 'verleih') {
       e.preventDefault();
@@ -612,7 +662,9 @@ export function mountConnections(root, store) {
         });
         liveState = 'pruefen';
         redrawVerleih(root, store);
-        toast(`Verleih-Link aktualisiert – ${plural(count, 'Spiel', 'Spiele')}${res.missing ? ` · ${plural(res.missing, 'Cover ließ', 'Cover ließen')} sich nicht übernehmen` : ''}`);
+        toast(`Verleih-Link aktualisiert – ${plural(count, 'Spiel', 'Spiele')}${res.pending ? ` · ${plural(res.pending, 'Cover holt', 'Cover holt')} GitHub in den nächsten Minuten` : ''}`);
+        coverState = null;
+        watchCovers(true);
         watchLive(root, store, res.content);
       } catch (err) { toast(err.message, 'danger'); redrawVerleih(root, store); }
       return;
@@ -725,6 +777,11 @@ export const GOTO_KEY = 'leeway-spielekompass-springen';
 
 /** Knöpfe rund um den Verleih-Link. */
 async function verleihAction(root, store, a) {
+  if (a === 'verleih-key-copy' || a === 'verleih-secret-name') {
+    const text = a === 'verleih-key-copy' ? linkIdentity().key : SECRET_NAME;
+    try { await navigator.clipboard.writeText(text); toast(a === 'verleih-key-copy' ? 'Schlüssel kopiert – jetzt bei GitHub einfügen' : 'Name kopiert'); } catch { toast(`Bitte von Hand abschreiben: ${text}`, 'info'); }
+    return;
+  }
   if (a === 'verleih-texte') {
     await openTextsBatchDialog(store);
     redrawVerleih(root, store);
