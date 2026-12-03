@@ -11,7 +11,7 @@ import {
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, addShelfPhotos, shelfSummary,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, addShelfPhotos, shelfSummary, fetchShelfCovers,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
@@ -629,8 +629,10 @@ function renderList(root, store) {
     if (a === 'paste-answer') {
       try {
         const n = await applyFromClipboard(store);
-        if (n?.shelf) toast(shelfSummary(n.shelf), n.shelf.check ? 'warning' : 'ok');
-        else toast(`Antwort für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
+        if (n?.shelf) {
+          toast(shelfSummary(n.shelf), n.shelf.check ? 'warning' : 'ok');
+          await fetchShelfCovers(store, n.shelf);
+        } else toast(`Antwort für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
       } catch (err) {
         toast(err.message || 'Das hat nicht geklappt.', 'danger');
       }

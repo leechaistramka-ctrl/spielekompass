@@ -281,7 +281,7 @@ const DURATION_RULE = 'wie lange eine Partie mit 4 Personen, die die Regeln scho
 const EXPLAIN_RULE = 'wie viele Minuten das Erklären der Regeln für Neue etwa dauert';
 
 /** Bildadresse ohne API: Claude liest sie von der Seite des Spiels bei BoardGameGeek ab (og:image). */
-const IMAGE_RULE = 'direkte Adresse eines Bildes der Schachtel-Vorderseite, per Websuche bzw. Öffnen der Seite gefunden. Am liebsten von BoardGameGeek: Seite des Spiels öffnen (https://boardgamegeek.com/boardgame/<bgg_id>) und die Bildadresse aus der Vorschau der Seite nehmen (Meta-Angabe og:image, beginnt mit https://cf.geekdo-images.com/). Sonst ein Schachtelbild von einer frei zugänglichen Seite (Verlag, Wikipedia/Wikimedia Commons, Händler). Nur https, die Adresse des Bildes selbst (keine Seite), nur eine Adresse, die du wirklich gelesen hast, nichts zusammensetzen; sonst weglassen';
+const IMAGE_RULE = 'direkte Adresse eines Bildes der Schachtel-Vorderseite, per Websuche bzw. Öffnen der Seite gefunden. Am liebsten von BoardGameGeek: Seite des Spiels öffnen (https://boardgamegeek.com/boardgame/<bgg_id>) und die Bildadresse aus der Vorschau der Seite nehmen (Meta-Angabe og:image, beginnt mit https://cf.geekdo-images.com/). Sonst ein Schachtelbild von einer frei zugänglichen Seite (Verlag, Wikipedia/Wikimedia Commons, Händler). Lässt sich die Seite nicht öffnen, nimm die Bildadresse aus den Ergebnissen einer Websuche (z. B. „<Titel> boardgamegeek“ oder „<Titel> Spiel Schachtel“). Nur https, die Adresse des Bildes selbst (keine Seite), nur eine Adresse, die du wirklich gelesen hast, nichts zusammensetzen; sonst weglassen';
 
 const VOCAB = () => `- kategorie: genau einer dieser Werte: ${CATEGORIES.map((c) => `${c.id} (${c.label})`).join(', ')}
 - mechaniken: die prägenden, höchstens 5, nur aus dieser Liste: ${MECHANICS.map((m) => m.id).join(', ')}
@@ -715,7 +715,7 @@ So gehst du vor:
 3. Ist eine Schachtel eine Erweiterung (z. B. „Carcassonne – Wirtshäuser und Kathedralen“), nimm stattdessen das Grundspiel auf und nenne die Erweiterung unter "erweiterungen_im_regal". Gibt es keine eigene Schachtel des Grundspiels, nimm es trotzdem auf.
 4. Jedes Grundspiel nur einmal, auch wenn mehrere Schachteln dazugehören.
 5. Kannst du einen Rücken nicht sicher lesen, nimm deinen besten Treffer mit "sicherheit": "niedrig" auf und schreibe unter "gelesen", was du erkennst. Erfinde keine Spiele für unlesbare Rücken, zähle sie nur unter "unlesbar".
-6. bild_url (vom Grundspiel): ${IMAGE_RULE}.
+6. Titelbild: Wenn alle Rücken gelesen sind, gehe die Grundspiele einzeln durch und suche zu jedem das Bild für bild_url. Das ist wichtig, ohne bild_url zeigt meine App kein Cover. bild_url (vom Grundspiel): ${IMAGE_RULE}.
 
 Ordne jedes Grundspiel ein:
 ${VOCAB()}
@@ -733,7 +733,6 @@ Unbekannte Werte lässt du weg oder setzt null. Schreibe Sonderzeichen wie & dir
 /** Ist das eine Antwort auf ein Regalfoto? */
 export const isShelfAnswer = (raw) => looksLikeAnswer(raw) && /"auftrag"\s*:\s*"regal"/.test(String(raw));
 
-/** Nur Bildadressen von BoardGameGeek (geekdo-images.com) per https. */
 /**
  * Bildadresse aus dem Web (für bild_url): https, ohne Zugangsdaten, kein eigener Rechner.
  * BoardGameGeek ist bevorzugt, andere frei zugängliche Seiten sind erlaubt (ausdrücklich gewünscht).
@@ -749,6 +748,7 @@ export function cleanWebImageUrl(u) {
   } catch { return ''; }
 }
 
+/** Nur Bildadressen von BoardGameGeek (geekdo-images.com) per https. */
 export function cleanImageUrl(u) {
   if (typeof u !== 'string') return '';
   try {

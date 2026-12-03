@@ -13,7 +13,7 @@ import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
   imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH,
 } from './game-data.js';
-import { hasApiKey, recognizeGame, recognizeShelf } from './game-ai.js';
+import { hasApiKey, recognizeGame, recognizeShelf, recognizeImages } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
 
 const COVER_SIZE = 800; // längste Kante des gespeicherten Titelbilds in Pixeln
@@ -827,7 +827,7 @@ function markOwned(list = [], seen = [], source = 'bgg') {
 /**
  * Antwort auf ein Regalfoto übernehmen: je Grundspiel ein neuer Eintrag, außer es ist schon in der Kartei.
  * Erweiterungen aus dem Regal werden am Grundspiel abgehakt. Unsichere Treffer bekommen „Bitte prüfen“.
- * Liefert { added: [Spiele], known: [Spiele], check, unreadable, truncated }.
+ * Liefert { added: [Spiele], known: [Spiele], check, unreadable, truncated, noCover: [Kennungen neuer Spiele ohne Bild] }.
  */
 export async function applyShelf(store, raw) {
   const { items, unreadable, truncated } = parseShelf(raw);
@@ -855,7 +855,9 @@ export async function applyShelf(store, raw) {
     added[n] = store.get('games', game.id) || game;
   }
   if (added.length) await enqueueBgg(store, added, { force: true });
-  return { added, known, check: added.filter((g) => g.check).length, unreadable, truncated };
+  // Neue Spiele, zu denen Claude keine Bildadresse geliefert hat (holt fetchShelfCovers in einem zweiten Auftrag).
+  const noCover = added.map((g) => store.get('games', g.id)).filter((g) => g && !g.cover && needsImage(g)).map((g) => g.id);
+  return { added, known, check: added.filter((g) => g.check).length, unreadable, truncated, noCover };
 }
 
 /** Kurze Rückmeldung nach dem Übernehmen eines Regalfotos. */
@@ -863,6 +865,7 @@ export function shelfSummary(r) {
   const parts = [r.added.length ? `${plural(r.added.length, 'Spiel', 'Spiele')} neu in der Kartei` : 'Kein neues Spiel'];
   if (r.known.length) parts.push(`${r.known.length} schon vorhanden`);
   if (r.check) parts.push(`${r.check} bitte prüfen`);
+  if (r.noCover?.length) parts.push(`${r.noCover.length} noch ohne Cover`);
   if (r.unreadable) parts.push(`${plural(r.unreadable, 'Rücken', 'Rücken')} nicht lesbar`);
   if (r.truncated) parts.push('Antwort war abgeschnitten, bitte den Rest erneut anfragen');
   return parts.join(' · ');
@@ -882,9 +885,42 @@ export async function addShelfPhotos(store, fileList) {
     const answer = await recognizeShelf(b64);
     const r = await applyShelf(store, answer);
     toast(shelfSummary(r), r.check ? 'warning' : 'ok');
+    await fetchShelfCovers(store, r);
     return r;
   }
-  return openShelfDialog(store, photos);
+  const r = await openShelfDialog(store, photos);
+  await fetchShelfCovers(store, r);
+  return r;
+}
+
+/**
+ * Cover für neue Spiele aus dem Regalfoto nachholen, zu denen Claude keine Bildadresse geliefert hat.
+ * Beim Regal liest Claude viele Rücken auf einmal und lässt die Bildsuche oft aus. Ein zweiter, kurzer
+ * Auftrag nur für die Bilder klappt zuverlässig: mit API-Schlüssel automatisch, sonst über die Claude-App.
+ */
+export async function fetchShelfCovers(store, r) {
+  const without = () => (r?.noCover || []).filter((id) => { const g = store.get('games', id); return g && !g.cover && needsImage(g); });
+  // Mit BoardGameGeek-Schlüssel kommt das Bild oft schon vom Abgleich: kurz abwarten (höchstens 30 s).
+  for (let t = 0; hasBggToken() && t < 60 && without().some((id) => isBggQueued(id)); t += 1) await new Promise((res) => setTimeout(res, 500));
+  const ids = without();
+  if (!ids.length) return 0;
+  if (hasApiKey()) {
+    const batch = ids.slice(0, IMG_BATCH);
+    toast(`Claude sucht noch die Cover für ${plural(batch.length, 'Spiel', 'Spiele')} …`);
+    try {
+      const answer = await recognizeImages(batch.map((id) => store.get('games', id)));
+      const n = await applyRecognition(store, answer, batch, { strict: true });
+      toast(`Cover für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
+      return n;
+    } catch (err) {
+      toast(`Cover konnten nicht geholt werden: ${err.message || 'unbekannter Fehler'}. In den Einstellungen unter „Verleih-Link“ geht es mit „Bilder über Claude ergänzen“.`, 'warning');
+      return 0;
+    }
+  }
+  return openImagesBatchDialog(store, {
+    prefer: ids,
+    intro: `${plural(ids.length, 'neues Spiel hat', 'neue Spiele haben')} noch kein Cover. Ein zweiter, kurzer Text-Auftrag an deine Claude-App holt die Bilder, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Du kannst das Fenster auch schließen und es später unter Einstellungen → „Verleih-Link“ mit „Bilder über Claude ergänzen“ nachholen.`,
+  });
 }
 
 /** Dialog „Regalfoto erkennen“: Fotos und Auftrag an die Claude-App teilen, Antwort übernehmen. */
@@ -966,10 +1002,12 @@ function openShelfDialog(store, photos) {
 /**
  * Sammel-Auftrag als Text an die eigene Claude-App (ohne Fotos, ohne Zusatzkosten) für bis zu `size` Spiele.
  * Claudes Antwort trägt nur den jeweiligen Teil ein und überschreibt sonst nichts.
- * cfg: { need (Filter), size, prompt (games → Text), title, intro, applyLabel, doneText (n, left) → Text, againLabel, noneText }
+ * cfg: { need (Filter), size, prompt (games → Text), title, intro, applyLabel, doneText (n, left) → Text, againLabel, noneText, prefer (Kennungen zuerst) }
  */
 function openTextBatchDialog(store, cfg) {
   const missing = store.list('games').filter(cfg.need);
+  // prefer: diese Spiele zuerst (z. B. die gerade vom Regalfoto übernommenen)
+  if (cfg.prefer?.length) missing.sort((a, b) => Number(cfg.prefer.includes(b.id)) - Number(cfg.prefer.includes(a.id)));
   const batch = missing.slice(0, cfg.size);
   if (!batch.length) { toast(cfg.noneText); return Promise.resolve(0); }
   const prompt = cfg.prompt(batch);
@@ -1064,12 +1102,13 @@ export const openDurationBatchDialog = (store) => openTextBatchDialog(store, {
 });
 
 /** Sammel-Auftrag „Bilder ergänzen“: Claude sucht Schachtelbilder im Web (vor allem BoardGameGeek), ohne BGG-Schlüssel. */
-export const openImagesBatchDialog = (store) => openTextBatchDialog(store, {
+export const openImagesBatchDialog = (store, extra = {}) => openTextBatchDialog(store, {
   need: needsImage, size: IMG_BATCH, prompt: imagesPrompt,
   title: 'Bilder ergänzen', againLabel: 'Bilder ergänzen', applyLabel: 'Bilder übernehmen',
   intro: 'Claude sucht im Web zu jedem Spiel ein Bild der Schachtel, am liebsten von BoardGameGeek. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Die Bilder erscheinen im Verleih-Link und als Titelbild bei Spielen ohne eigenes Foto.',
   noneText: 'Alle Spiele haben schon ein Bild aus dem Web.',
   doneText: (n, left) => `Bilder für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} ohne Bild` : ''}`,
+  ...extra,
 });
 
 /** Sammel-Auftrag „Beschreibungen ergänzen“: worum es geht und pädagogischer Einsatz, z. B. für den Verleih-Link. */
