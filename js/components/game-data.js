@@ -617,12 +617,12 @@ Unbekannte Werte lässt du weg. Erfinde nichts.`;
 
 const SYN_CATEGORY = { kinderspiel: 'kinder', kind: 'kinder', familienspiel: 'familie', family: 'familie', kennerspiel: 'kenner', experten: 'experte', expertenspiel: 'experte', expert: 'experte' };
 
-function toInt(v, min, max) {
+export function toInt(v, min, max) {
   const n = Number.parseInt(v, 10);
   if (!Number.isFinite(n)) return undefined;
   return Math.min(max, Math.max(min, n));
 }
-const text = (v, max = 2000) => (typeof v === 'string' && v.trim() ? decodeEntities(v.trim()).slice(0, max) : undefined);
+export const text = (v, max = 2000) => (typeof v === 'string' && v.trim() ? decodeEntities(v.trim()).slice(0, max) : undefined);
 
 /** Ordnet freie Begriffe den bekannten Kennungen zu (z. B. „Kooperativ“ → kooperativ). */
 function mapVocab(values, list) {
@@ -683,7 +683,7 @@ function salvageItems(json) {
 }
 
 /** Holt den JSON-Teil aus der Antwort (mit oder ohne Codeblock, notfalls aus einer abgeschnittenen Antwort). */
-function extractJSON(raw) {
+export function extractJSON(raw) {
   const s = String(raw || '');
   const blocks = [...s.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
   // Ohne schließende ``` (abgeschnitten): alles nach dem öffnenden Codeblock nehmen.

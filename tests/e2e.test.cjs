@@ -1994,6 +1994,109 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Politische Bildung: Prüf-Datei, Umschalter blendet nicht geeignete aus, Reiter, Filter, eigene Karte bleibt', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const ids = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      const mk = (title, extra = {}) => s.create('games', { title, mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' }, ...extra });
+      const a = await mk('Hellapagos'); const b = await mk('Codenames'); const d = await mk('Pandemie', { politik: { eignung: 'bedingt', begruendung: 'Meins', edited: true } });
+      const e = await mk('Dixit');
+      return [a.id, b.id, d.id, e.id];
+    });
+    const short = (id) => id.replace(/-/g, '').slice(0, 8);
+    const body = JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'politik', spiele: [
+      { kennung: short(ids[0]), politik: { eignung: 'gut', begruendung: 'Knappheit eingebaut.', dimensionen: ['Politics', 'polity'], themen: ['ungleichheit'], modi: ['abstimmung'], kontrovers: 'hoch', settings: ['unterricht90'],
+        kern: 'Darf eine Mehrheit entscheiden, wer dazugehört?', lernziel: 'Die Teilnehmenden …',
+        debriefing: { erleben: [{ frage: 'Wann hast du gemerkt, dass es nicht für alle reicht?', ziel: 'Kipppunkt' }], analysieren: [{ frage: 'Wer wurde nominiert?', ziel: 'Macht' }], uebertragen: ['Wo gibt es das?'], urteilen: [{ frage: 'War das legitim?', ziel: 'Kriterium' }] },
+        nachfrage: 'Nach welchem Maßstab?', kontroversen: 'Flucht liegt nahe.', interventionen: [{ titel: 'Grundrecht', text: 'Schutzregel vorab.' }], leitung: 'Du setzt Regeln.', anknuepfung: 'Oberstufe' } },
+      { kennung: short(ids[1]), politik: { eignung: 'nicht', begruendung: 'Wortspiel ohne gesellschaftlichen Kern.' } },
+      { kennung: short(ids[2]), politik: { eignung: 'gut', begruendung: 'Von Claude' } },
+    ] });
+    await p.goto(BASE + '#/settings');
+    await p.setInputFiles('input[data-s="import"]', { name: 'politik.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+    await p.waitForFunction((id) => window.__leeway.store.get('games', id).politik?.eignung === 'gut', ids[0]);
+    const [a, b, d] = await p.evaluate((x) => x.map((id) => window.__leeway.store.get('games', id)), ids);
+    assert(a.politik.dimensionen.join() === 'politics,polity' && a.politik.debriefing.uebertragen[0].frage === 'Wo gibt es das?', 'Politik nicht gelesen');
+    assert(b.politik.eignung === 'nicht' && !b.politik.debriefing, 'Nicht geeignet falsch');
+    assert(d.politik.begruendung === 'Meins', 'Eigene Einordnung überschrieben');
+    // Kartei: umschalten
+    await p.goto(BASE + '#/games');
+    await p.waitForSelector('.persp-switch');
+    assert(await p.locator('.game-card').count() === 4, 'Pädagogisch: alle Spiele');
+    await p.click('[data-g="persp"][data-id="pol"]');
+    await p.waitForSelector('html.persp-pol');
+    await p.waitForSelector('[data-pol-check]');
+    const titles = await p.locator('.game-card .game-title').allTextContents();
+    assert(titles.length === 2 && titles.includes('Hellapagos') && titles.includes('Pandemie'), 'Politisch: falsche Spiele ' + titles.join());
+    assert(await p.locator('[data-pol-hidden]').textContent().then((t) => t.includes('Codenames')), 'Ausgeblendete fehlen');
+    assert(await p.locator('#tabbar').textContent().then((t) => t.includes('Einheiten') && !t.includes('Abend')), 'Leiste nicht umgestellt');
+    await p.click('[data-g="poltoggle"][data-kind="kontrovers"][data-id="hoch"]');
+    assert(await p.locator('.game-card').count() === 1, 'Filter Kontroverspotenzial');
+    await p.click('[data-g="reset"] >> nth=0');
+    // Spiel: Reiter, politische Karte offen anklickbar, Interventionen
+    await p.goto(BASE + '#/games/' + ids[0]);
+    await p.waitForSelector('[data-card-tab="pol"][aria-selected="true"]');
+    await p.click('[data-politik] > summary');
+    assert(await p.locator('[data-politik] .deb-q').count() === 4, 'Debriefing-Fragen fehlen');
+    assert(await p.locator('[data-interventions]').count() === 1, 'Interventionen fehlen');
+    await p.click('[data-card-tab="paed"]');
+    assert(await p.locator('[data-card-pane="pol"]').isHidden(), 'Reiter wechselt nicht');
+    // Nicht geeignet: Begründung statt Karte
+    await p.goto(BASE + '#/games/' + ids[1]);
+    await p.waitForSelector('.pol-not');
+    // Zurück zu Pädagogisch: alle wieder da
+    await p.goto(BASE + '#/games');
+    await p.click('[data-g="persp"][data-id="paed"]');
+    await p.waitForFunction(() => !document.documentElement.classList.contains('persp-pol') && document.querySelectorAll('.game-card').length === 4);
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
+  await test('Einheiten: anlegen mit Spiel, Antwort von Claude, Gäste sehen Umschalter, politische Karte und Einheit', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const gid = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      await s.setSettings({ perspektive: 'pol' });
+      const g = await s.create('games', { title: 'Hellapagos', playersMin: 3, playersMax: 8, mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' },
+        politik: { eignung: 'gut', begruendung: 'Knappheit', dimensionen: ['politics'], themen: ['ungleichheit'], modi: [], settings: [], kontrovers: 'hoch', kern: 'Kern?', debriefing: { erleben: [{ frage: 'F1', ziel: 'Z1' }], analysieren: [], uebertragen: [], urteilen: [{ frage: 'Legitim?', ziel: '' }] }, interventionen: [] } });
+      await s.create('games', { title: 'Dixit', mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' }, politik: { eignung: 'nicht', begruendung: 'Kein Kern' } });
+      return g.id;
+    });
+    await p.goto(BASE + '#/einheiten');
+    await p.click('[data-u="new"]');
+    await p.fill('.sheet-unit [name="title"]', 'Knappheit');
+    await p.fill('.sheet-unit [name="gruppe"]', '24 Personen');
+    await p.selectOption('.sheet-unit [data-step="1"] [name="gameId"]', gid);
+    await p.click('.sheet-unit [data-save]');
+    await p.waitForSelector('.unit-flow');
+    assert(await p.locator('.unit-game').textContent().then((t) => t.includes('Hellapagos')), 'Spiel fehlt im Ablauf');
+    assert(await p.locator('.unit-warn').textContent().then((t) => t.includes('8 Personen')), 'Hinweis zu Exemplaren fehlt');
+    // Antwort von Claude als Datei
+    const short = gid.replace(/-/g, '').slice(0, 8);
+    const body = JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'einheit', einheit: { titel: 'Von Claude', setting: 'unterricht90', schritte: [{ minuten: 10, titel: 'Rahmen' }, { minuten: 25, titel: 'Spiel', kennung: short, intervention: 'Grundrecht' }] } });
+    await p.goto(BASE + '#/settings');
+    await p.setInputFiles('input[data-s="import"]', { name: 'einheit.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+    await p.waitForFunction(() => window.__leeway.store.list('units').length === 2);
+    const u = await p.evaluate(() => window.__leeway.store.list('units').find((x) => x.title === 'Von Claude'));
+    assert(u.schritte[1].gameId === gid && u.schritte[1].intervention === 'Grundrecht', 'Einheit aus Antwort falsch');
+    // Gäste
+    const url = await p.evaluate(async () => (await (await import('./js/components/verleih.js')).buildShareLink(window.__leeway.store, { titel: 'Test' })).url);
+    await p.goto(url);
+    await p.waitForSelector('.persp-switch');
+    await p.click('[data-persp="pol"]');
+    await p.waitForSelector('.guest-units .unit-card');
+    assert(await p.locator('.game-card').count() === 1, 'Gast: nicht geeignete nicht ausgeblendet');
+    await p.click('.guest-units .unit-card >> nth=0');
+    await p.waitForSelector('[data-unit-korb]');
+    await p.click('[data-unit-korb]');
+    await p.waitForFunction(() => window.__leihen.korb.length === 1);
+    await p.click('.game-card');
+    await p.waitForSelector('.sheet-guest-game [data-card-tab="pol"][aria-selected="true"]');
+    assert(await p.locator('.sheet-guest-game [data-politik] .deb-q').count() === 2, 'Gast: Debriefing fehlt');
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Verleih-Link: volle Infos gekürzt, kurzer Link ohne Beschreibungen, alte Links lesbar', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const r = await p.evaluate(async () => {
@@ -2006,7 +2109,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       return { fullLen: full.length, kurzLen: kurz.length, descLen: back.description.length, ends: back.description.endsWith('…'), video: back.videoUrl, weight: back.weight,
         json: JSON.stringify(full), altDesc: alt.description, altExp: alt.expansions.length };
     });
-    assert(r.fullLen === 28 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
+    assert(r.fullLen === 29 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
     assert(r.descLen <= 900 && r.ends, 'Beschreibung nicht gekürzt: ' + r.descLen);
     assert(r.video === '' && r.weight === null, 'Unsichere Werte durchgelassen');
     assert(!r.json.includes('GEHEIM'), 'Private Angaben in der Zeile');

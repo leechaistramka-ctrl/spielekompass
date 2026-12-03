@@ -11,10 +11,12 @@
  *   primary  – true = in der unteren Leiste auf dem iPhone sichtbar
  *   status   – 'ready'
  *   hidden   – (optional) true = nicht in der Navigation, nur über Links erreichbar
+ *   perspective – (optional) 'paed' | 'pol' = nur in dieser Perspektive in der Navigation
  *   render(root, ctx) – zeichnet das Modul in das Element root
  */
 import games from './games.js';
 import abend from './abend.js';
+import einheiten from './einheiten.js';
 import tisch from './tisch.js';
 import settings from './settings.js';
 import { impressum, datenschutz } from './legal.js';
@@ -27,6 +29,6 @@ export const NAV_GROUPS = [
 
 export const START_MODULE = 'games';
 
-export const modules = [games, abend, tisch, settings, impressum, datenschutz];
+export const modules = [games, abend, einheiten, tisch, settings, impressum, datenschutz];
 
 export const findModule = (id) => modules.find((m) => m.id === id) || null;

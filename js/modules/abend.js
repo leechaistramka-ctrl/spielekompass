@@ -286,6 +286,7 @@ export default {
   navTitle: 'Abend',
   icon: 'calendar',
   group: 'play',
+  perspective: 'paed',
   status: 'ready',
   render(root, { store, params, navigate }) {
     if (params[0]) renderEvening(root, store, params[0], navigate);

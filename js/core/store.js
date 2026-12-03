@@ -15,7 +15,8 @@ export const APP_ID = 'leeway-spielekompass';
 
 /** Alle Datenbereiche. Neue Module ergänzen hier ihren Bereich. */
 // games: Spiele · people: Personen und Gruppen · plays: Spielprotokoll · evenings: geplante Spieleabende
-export const COLLECTIONS = ['games', 'people', 'plays', 'evenings'];
+// units: Einheiten für die politische Bildung (mehrere Spiele zu einem Ablauf gebündelt)
+export const COLLECTIONS = ['games', 'people', 'plays', 'evenings', 'units'];
 
 export const COLLECTION_LABELS = {
   games: 'Spiele',
@@ -24,6 +25,7 @@ export const COLLECTION_LABELS = {
 const DEFAULT_SETTINGS = {
   theme: 'system', // 'system' | 'dark' | 'light'
   lastExportAt: null, // Zeitpunkt der letzten exportierten Kartei
+  perspektive: 'paed', // 'paed' (Pädagogisch) | 'pol' (Politische Bildung)
 };
 
 const emptyState = () => ({
@@ -186,7 +188,7 @@ export class Store {
 
   reset() {
     return this.#mutate({ type: 'reset' }, (s) => {
-      const keep = { theme: s.settings.theme };
+      const keep = { theme: s.settings.theme, perspektive: s.settings.perspektive };
       Object.assign(s, emptyState());
       s.settings = { ...s.settings, ...keep };
     });

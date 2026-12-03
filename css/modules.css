@@ -1040,3 +1040,129 @@ body.has-korb .guest-foot { padding-bottom: 96px; }
 }
 .game-fold > summary .einsatz-goals { flex-basis: 100%; margin-top: 4px; }
 .game-fold > summary .fold-icon { top: 22px; translate: 0 -50%; }
+
+/* ---------- Perspektive „Politische Bildung“ (ab 1.17.0) ---------- */
+:root, :root[data-theme="dark"] {
+  --pol: #9DB8CA; --pol-ink: #12222D; --pol-soft: rgba(157, 184, 202, .14); --pol-mid: #5F7F93; --pol-off: rgba(241, 233, 216, .22);
+  --pol-tint: rgba(157, 184, 202, .10); --pol-q: rgba(157, 184, 202, .08); --pol-strong: #9DB8CA; --paed: #C8A66D; --paed-ink: #193126;
+}
+:root[data-theme="light"] {
+  --pol: #22394A; --pol-ink: #F1E9D8; --pol-soft: rgba(34, 57, 74, .10); --pol-mid: #8BA3B2; --pol-off: #D9D2C2;
+  --pol-tint: #DCE3E6; --pol-q: #EEF1F0; --pol-strong: #22394A; --paed: #193126; --paed-ink: #F1E9D8;
+}
+/* In der politischen Perspektive übernimmt Tiefblau die Rolle des Akzents (Knöpfe, gewählte Filter, Symbole). */
+:root.persp-pol, :root.persp-pol[data-theme] { --accent: var(--pol); --accent-hover: color-mix(in srgb, var(--pol) 85%, #000); --accent-ink: var(--pol-ink); --accent-soft: var(--pol-soft); }
+:root.persp-pol .eyebrow { color: var(--pol-strong); }
+
+.persp-switch { display: flex; gap: 4px; padding: 4px; margin: 0 0 18px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); max-width: 520px; }
+.persp-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); padding: 0 12px; border-radius: 999px; border: 0; background: transparent; color: var(--text-muted); font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; }
+.persp-switch button .icon { width: 18px; height: 18px; flex: none; }
+.persp-switch button[aria-checked="true"].persp-paed { background: var(--paed); color: var(--paed-ink); }
+.persp-switch button[aria-checked="true"].persp-pol { background: var(--pol); color: var(--pol-ink); }
+@media (max-width: 380px) { .persp-switch button { font-size: 13.5px; gap: 6px; padding: 0 8px; } }
+
+.pol-hero { background: var(--pol); color: var(--pol-ink); text-decoration: none; }
+.pol-hero .tonight-dice { background: color-mix(in srgb, var(--pol-ink) 75%, var(--pol)); color: var(--pol); }
+.pol-check { background: var(--pol-tint); border: 1px solid color-mix(in srgb, var(--pol) 22%, transparent); border-radius: var(--radius-l); padding: 16px 18px; margin: 0 0 18px; }
+.pol-check h3 { margin: 0 0 6px; font-size: 16px; }
+.pol-check p { margin: 0 0 10px; font-size: 14px; color: var(--text-muted); line-height: 1.45; }
+.pol-check .btn-row { align-items: center; margin-top: 10px; }
+.pol-meter { display: flex; height: 10px; border-radius: 99px; overflow: hidden; margin: 4px 0 8px; background: var(--border); }
+.pol-meter i { display: block; }
+.pol-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.pol-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pol-legend span::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+
+.badge.b-pol-gut { background: var(--pol); color: var(--pol-ink); }
+.badge.b-pol-bedingt { background: transparent; border: 1px solid var(--pol-mid); color: var(--pol-strong); }
+.badge.b-pol-nicht { background: transparent; border: 1px dashed var(--border-strong); color: var(--text-faint); }
+.badge.b-pol-dim { background: var(--pol-soft); color: var(--pol-strong); font-weight: 700; }
+.badge.b-kontrovers-hoch { background: var(--danger-soft); color: var(--danger); }
+.badge.b-kontrovers-mittel { background: rgba(200, 166, 109, .18); color: var(--warn); }
+.badge.b-kontrovers-niedrig { background: var(--olive-soft); color: var(--good); }
+
+.pol-hidden { margin: 18px 0 0; padding: 14px 18px; border: 1px dashed var(--border-strong); border-radius: var(--radius-l); }
+.pol-hidden > summary { list-style: none; cursor: pointer; display: grid; gap: 4px; min-height: var(--tap); }
+.pol-hidden > summary::-webkit-details-marker { display: none; }
+.pol-hidden-more { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text-muted); margin-top: 4px; }
+.pol-hidden-more .icon { width: 16px; height: 16px; transition: rotate .2s var(--ease); }
+.pol-hidden[open] .pol-hidden-more .icon { rotate: 180deg; }
+.pol-hidden ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.pol-hidden li a { color: var(--text); }
+
+/* Reiter über der Einsatzkarte */
+.card-wrap { margin: 0 0 16px; }
+.card-wrap > [data-card-pane] > .panel:first-child { border-top-left-radius: 6px; }
+.card-tabs { display: flex; gap: 6px; margin: 0 0 -1px 12px; position: relative; z-index: 1; }
+.card-tabs button { display: inline-flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 16px; border-radius: 14px 14px 0 0; border: 1px solid var(--border); border-bottom: 0; background: var(--surface-2); color: var(--text-muted); font: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer; }
+.card-tabs button .icon { width: 17px; height: 17px; }
+.card-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); }
+.card-tabs .tab-paed[aria-selected="true"] { box-shadow: inset 0 3px 0 var(--paed); }
+.card-tabs .tab-pol[aria-selected="true"] { box-shadow: inset 0 3px 0 var(--pol); }
+.card-wrap [data-card-pane] > .panel { margin-top: 0; }
+.card-wrap [data-card-pane] > .panel + .panel { margin-top: 16px; }
+
+.game-politik h2 { display: flex; align-items: center; gap: 8px; }
+.game-politik h2 .icon { width: 20px; height: 20px; color: var(--pol-strong); }
+.pol-kern { font-family: var(--font-serif); font-style: italic; font-size: 16.5px; line-height: 1.45; color: var(--pol-strong); }
+.deb { display: grid; gap: 12px; margin-top: 4px; }
+.deb-step-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--pol-strong); margin: 0 0 6px !important; }
+.deb-step-head i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: var(--pol); color: var(--pol-ink); display: grid; place-items: center; font-size: 12px; letter-spacing: 0; }
+.deb-q { padding: 10px 12px 10px 14px; margin: 0 0 6px; background: var(--pol-q); border-left: 3px solid var(--pol-mid); border-radius: 4px 10px 10px 4px; }
+.deb-q p { font-size: 15.5px; line-height: 1.42; }
+.deb-q small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--text-muted); line-height: 1.35; }
+.deb-tip { display: flex; gap: 10px; padding: 11px 13px; background: rgba(200, 166, 109, .16); border-radius: 12px; font-size: 13.5px; line-height: 1.4; }
+.deb-tip .icon { flex: none; width: 18px; height: 18px; color: var(--gold); margin-top: 1px; }
+.pol-not { padding: 14px; border-radius: var(--radius-m); border: 1px dashed var(--border-strong); background: var(--bg-elev); }
+.pol-not h3 { margin: 0 0 6px; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.pol-not h3 .icon { width: 20px; height: 20px; }
+.pol-not p { margin: 0 0 8px; line-height: 1.45; }
+.pol-not p:last-child { margin: 0; }
+.intervention-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.45; }
+
+/* Einheiten */
+.unit-list { display: grid; gap: 14px; }
+@media (min-width: 900px) { .unit-list { grid-template-columns: 1fr 1fr; } }
+.unit-card { display: block; padding: 16px 18px; border-radius: var(--radius-l); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--text); text-decoration: none; }
+.unit-card h3 { margin: 0 0 4px; font-size: 18px; }
+.unit-card .small { margin: 0 0 10px; }
+.unit-games { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.unit-games .cover, .unit-game .cover { width: 44px; height: 44px; aspect-ratio: auto; border-radius: 10px; overflow: hidden; flex: none; }
+.unit-games .cover-initials, .unit-game .cover-initials { font-size: 15px; }
+.unit-flow { list-style: none; margin: 6px 0 0 6px; padding: 0 0 0 22px; border-left: 2px solid var(--pol-mid); }
+.unit-flow li { position: relative; margin: 0 0 16px; }
+.unit-flow li::before { content: ""; position: absolute; left: -29px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--pol); }
+.unit-flow li.is-game::before { background: var(--pol); }
+.unit-flow h3 { margin: 2px 0 3px; font-size: 16px; }
+.unit-flow p { margin: 0; font-size: 14px; line-height: 1.42; color: var(--text-muted); }
+.unit-time { font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--pol-strong); }
+.unit-game { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; padding: 8px; border-radius: 12px; background: var(--pol-q); color: var(--text); text-decoration: none; }
+.unit-game > span { display: grid; gap: 2px; }
+.unit-warn { display: flex; gap: 10px; padding: 11px 13px; border-radius: 12px; background: var(--danger-soft); font-size: 13.5px; line-height: 1.4; margin: 10px 0 0; }
+.unit-warn .icon { flex: none; width: 18px; height: 18px; color: var(--danger); }
+.btn-col { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+.unit-steps { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 10px; }
+.unit-step { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--bg-elev); }
+.unit-step-head { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: center; }
+.unit-min { display: flex; align-items: center; gap: 4px; }
+.unit-min input { width: 64px; }
+
+@media print {
+  #print-sheet h3 { font-size: 10pt; margin: 8pt 0 2pt; color: #22394A; }
+  #print-sheet.print-pol h1, #print-sheet.print-unit h1 { color: #22394A; }
+  #print-sheet.print-pol h2, #print-sheet.print-unit h2, #print-sheet.print-pol .print-brand, #print-sheet.print-unit .print-brand { color: #3D6075; }
+  #print-sheet .print-flow { width: 100%; border-collapse: collapse; }
+  #print-sheet .print-flow td { padding: 5pt 4pt; border-bottom: 1px solid #DCE3E6; vertical-align: top; }
+  #print-sheet .print-flow td.t { width: 22%; font-weight: 700; color: #3D6075; }
+  #print-sheet .print-observe { width: 100%; border-collapse: collapse; }
+  #print-sheet .print-observe th { background: #22394A; color: #fff; text-align: left; padding: 4pt; font-size: 9pt; }
+  #print-sheet .print-observe td { border: 1px solid #B7C8D3; height: 16pt; }
+  #print-sheet .print-q { padding: 8pt 10pt; background: #EEF1F0; border-left: 3pt solid #22394A; }
+  #print-sheet .print-lines i { display: block; border-bottom: 1px solid #B7C8D3; height: 22pt; }
+  #print-sheet .print-game { break-inside: avoid-page; margin-top: 10pt; }
+}
+.guest-units { margin: 0 0 18px; }
+.guest-units h2 { margin: 0 0 2px; }
+.guest-units .small { margin: 0 0 10px; }
+button.unit-card { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+button.unit-game { border: 0; width: 100%; text-align: left; font: inherit; cursor: pointer; }

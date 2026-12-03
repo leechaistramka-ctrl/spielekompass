@@ -1,5 +1,17 @@
 # Änderungsprotokoll
 
+## 1.17.0 – 03.12.2026
+**Perspektive Politische Bildung.**
+
+- Neuer **Umschalter** oben in der Kartei: „Pädagogisch | Politische Bildung“. In der politischen Perspektive bekommt die App einen eigenen Farbton (Tintenblau) und ein Waage-Symbol
+- **Nur geeignete Spiele**: Claude prüft jedes Spiel ehrlich, ob es für politische Bildung wirklich etwas hergibt (gut, bedingt, nicht geeignet). Nicht geeignete Spiele verschwinden aus der politischen Ansicht, unten steht aufklappbar, welche und warum. Zurück in „Pädagogisch“ sind wieder alle da
+- „X Spiele prüfen lassen“ schickt bis zu 4 Spiele auf einmal als Text-Auftrag an deine Claude-App. Für die ganze Kartei kann Claude eine Datei schreiben, die du über „Kartei einspielen“ übernimmst
+- **Politische Einsatzkarte** als zweiter Reiter neben der pädagogischen: Kernfrage, Lernziel, Dimensionen (Polity, Policy, Politics), Themen, Kontroverspotenzial, und als Herzstück das **Debriefing** in vier Schritten (Erleben, Analysieren, Übertragen, Urteilen) mit Leitfragen und ihrem Zweck. Dazu Nachfragen, Kontroversen, **Interventionen** (Regeländerungen fürs Lernziel) und Hinweise zum Beutelsbacher Konsens. Als PDF druckbar, von Hand anpassbar; eigene Änderungen bleiben
+- Eigene Filter in der politischen Ansicht: Eignung, Dimension, Themen, Kontroverspotenzial, Setting
+- Neuer Bereich **Einheiten** für Multiplikatoren: mehrere Spiele mit Zeiten, Schritten und Interventionen zu einem Ablauf bündeln, mit Hinweis, wenn die Gruppe zu groß für ein Spiel ist. Als PDF für die Leitung und für Teilnehmende, Spiele einer Einheit gesammelt verleihen. „Von Claude vorschlagen lassen“ baut eine Einheit aus deinen geeigneten Spielen
+- **Verleih-Link**: Gäste sehen den Umschalter, die politische Einsatzkarte und die Einheiten mit „Alle Spiele merken“. Bitte einmal „Link aktualisieren“ tippen
+- Sicherungen enthalten jetzt auch die Einheiten
+
 ## 1.16.2 – 03.12.2026
 - Die Einsatzkarte ist jetzt ebenfalls ausklappbar, in der App und für Gäste im Verleih-Link. Zugeklappt zeigt sie die Förderziele des Spiels und Hinweise wie „Teile fehlen“. Ohne Einsatzkarte steht sie in der App offen, damit „Mit Claude erstellen“ sichtbar ist
 - Auf- und zugeklappte Abschnitte bleiben so, wie du sie gelassen hast, auch wenn du im Spiel etwas änderst
