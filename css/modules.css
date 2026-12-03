@@ -988,3 +988,53 @@ body.has-korb .guest-foot { padding-bottom: 96px; }
 .anfrage-item input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--gold); }
 .anfrage-item.is-missing { opacity: .6; cursor: default; }
 .korb-item .small.muted { display: block; margin-top: 2px; }
+
+/* ---------- Einsatzkarte, Varianten, Barrierefreiheit (ab 1.16.0) ---------- */
+.einsatz-rows { display: grid; gap: 14px; margin-top: 4px; }
+.einsatz-row { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; }
+.einsatz-row > svg { width: 18px; height: 18px; margin-top: 2px; color: var(--accent); }
+.einsatz-row p { margin: 0; line-height: 1.5; }
+.einsatz-label { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 3px !important; }
+.einsatz-questions { margin: 0; padding-left: 20px; line-height: 1.5; }
+.einsatz-feedback { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; line-height: 1.45; }
+.einsatz-missing { color: var(--danger); font-weight: 700; }
+.einsatz-actions { margin-top: 16px; }
+.einsatz-actions .hint { flex-basis: 100%; margin: 0; }
+.game-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-height: var(--tap); padding-right: 32px; position: relative; }
+.game-fold > summary::-webkit-details-marker { display: none; }
+.game-fold > summary h2 { margin: 0; }
+.game-fold > summary .fold-icon { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 20px; height: 20px; transition: rotate .2s var(--ease); }
+.game-fold[open] > summary .fold-icon { rotate: 180deg; }
+.game-fold[open] > summary { margin-bottom: 8px; }
+.game-fold > .chips { margin: 10px 0 12px; }
+.variant-box { border: 1px solid var(--border-strong); border-radius: var(--radius-m); padding: 12px 14px; background: var(--bg-elev); }
+.variant-box p { margin: 0 0 8px; line-height: 1.5; }
+.barrier-list { list-style: none; margin: 0; padding: 0; }
+.barrier-list li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.barrier-list li:last-child { border-bottom: 0; }
+.barrier-list li > span:last-child { display: grid; gap: 2px; }
+.barrier-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 13px; }
+.barrier-dot.is-good { background: rgba(179, 184, 143, .28); color: var(--good); }
+.barrier-dot.is-mid { background: var(--accent-soft); color: var(--gold); }
+.barrier-dot.is-hard { background: var(--danger-soft); color: var(--danger); }
+:root[data-theme="light"] .barrier-dot.is-good { color: #4d6b3a; }
+:root[data-theme="light"] .barrier-dot.is-mid { color: #8a6a2f; }
+.einsatz-tip { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius-s); background: var(--accent-soft); line-height: 1.45; }
+.material-check { list-style: none; margin: 4px 0 6px; padding: 0; }
+.material-check li { border-bottom: 1px solid var(--border); }
+.material-check label { display: grid; grid-template-columns: 28px 1fr; gap: 8px; align-items: center; min-height: var(--tap); padding: 6px 0; cursor: pointer; }
+.material-check input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
+.material-check label > span { display: grid; gap: 2px; }
+#print-sheet { display: none; }
+@media print {
+  html.is-printing body > *:not(#print-sheet) { display: none !important; }
+  html.is-printing, html.is-printing body { background: #fff !important; color: #171B18 !important; }
+  html.is-printing #print-sheet { display: block; font-family: var(--font-ui); font-size: 11pt; line-height: 1.45; color: #171B18; padding: 0; }
+  #print-sheet h1 { font-size: 20pt; margin: 0 0 2pt; color: #193126; }
+  #print-sheet h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: .08em; color: #8a6a2f; margin: 12pt 0 3pt; }
+  #print-sheet p, #print-sheet ul, #print-sheet ol { margin: 0; }
+  #print-sheet ul, #print-sheet ol { padding-left: 16pt; }
+  #print-sheet .print-check { list-style: none; padding-left: 0; }
+  #print-sheet .print-brand { font-size: 9pt; letter-spacing: .1em; text-transform: uppercase; color: #8a6a2f; }
+  #print-sheet .print-meta { color: #555; }
+}

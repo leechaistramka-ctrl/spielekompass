@@ -11,9 +11,9 @@ import { openDialog, fieldHTML, toast } from '../core/ui.js';
 import { putImage, getImage, imageURL, deleteImage, blobToDataURL, dataURLToBlob } from '../core/image-store.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
-  imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH,
+  imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH, einsatzPrompt, needsEinsatz, EINSATZ_BATCH,
 } from './game-data.js';
-import { hasApiKey, recognizeGame, recognizeShelf, recognizeImages } from './game-ai.js';
+import { hasApiKey, recognizeGame, recognizeShelf, recognizeImages, recognizeEinsatz } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
 
 const COVER_SIZE = 800; // längste Kante des gespeicherten Titelbilds in Pixeln
@@ -654,7 +654,9 @@ export async function applyRecognition(store, answer, ids, options = {}) {
       if (Object.keys(p).length) await store.update('games', id, p);
       continue;
     }
-    if (onlyPatch) { await store.update('games', id, patch); continue; } // z. B. nur Spielzeiten
+    // Selbst angepasste Einsatzkarte bleibt erhalten.
+    if (patch.einsatz && store.get('games', id).einsatz?.edited) delete patch.einsatz;
+    if (onlyPatch) { if (Object.keys(patch).length) await store.update('games', id, patch); continue; } // z. B. nur Spielzeiten
     if (onlyImage) {
       // Nur Bild aus dem Web: Adresse merken (Verleih-Link) und als Titelbild nehmen, wenn noch keins da ist.
       const { bggIdFound, ...p } = patch;
@@ -980,6 +982,11 @@ function openShelfDialog(store, photos) {
             if (err.name !== 'AbortError') toast('Teilen nicht möglich – bitte „Auftrag kopieren“ verwenden.', 'danger');
           }
         }
+        if (el.dataset.r === 'auto') {
+          el.disabled = true;
+          toast('Claude arbeitet … das kann eine Minute dauern.');
+          try { answer.value = await cfg.auto(batch); applied = await apply(); } finally { el.disabled = false; }
+        }
         if (el.dataset.r === 'copy') {
           if (await copyText(prompt)) toast('Auftrag kopiert – in Claude einfügen');
           else toast('Kopieren hat nicht geklappt – bitte „Auftrag ansehen“ öffnen und markieren.', 'danger');
@@ -1005,7 +1012,8 @@ function openShelfDialog(store, photos) {
  * cfg: { need (Filter), size, prompt (games → Text), title, intro, applyLabel, doneText (n, left) → Text, againLabel, noneText, prefer (Kennungen zuerst) }
  */
 function openTextBatchDialog(store, cfg) {
-  const missing = store.list('games').filter(cfg.need);
+  // only: genau die Spiele aus prefer (auch wenn sie den Teil schon haben, z. B. „neu erstellen“)
+  const missing = store.list('games').filter((g) => (cfg.only ? cfg.prefer.includes(g.id) : cfg.need(g)));
   // prefer: diese Spiele zuerst (z. B. die gerade vom Regalfoto übernommenen)
   if (cfg.prefer?.length) missing.sort((a, b) => Number(cfg.prefer.includes(b.id)) - Number(cfg.prefer.includes(a.id)));
   const batch = missing.slice(0, cfg.size);
@@ -1020,6 +1028,8 @@ function openTextBatchDialog(store, cfg) {
     className: 'sheet-batch',
     bodyHTML: `
       <p class="hint">${esc(cfg.intro)}</p>
+      ${cfg.auto && hasApiKey() ? `<div class="btn-row"><button type="button" class="btn btn-primary" data-r="auto">${icon('sparkle')}<span>Automatisch über die Claude API</span></button></div>
+      <p class="hint small">Oder ohne Zusatzkosten über deine Claude-App:</p>` : ''}
       <ol class="recog-steps">
         <li>
           <h3>Auftrag an Claude geben</h3>
@@ -1061,6 +1071,11 @@ function openTextBatchDialog(store, cfg) {
           try { await navigator.share({ text: prompt, title: cfg.title }); toast('Geteilt – die Antwort von Claude danach hier übernehmen.'); } catch (err) {
             if (err.name !== 'AbortError') toast('Teilen nicht möglich – bitte „Auftrag kopieren“ verwenden.', 'danger');
           }
+        }
+        if (el.dataset.r === 'auto') {
+          el.disabled = true;
+          toast('Claude arbeitet … das kann eine Minute dauern.');
+          try { answer.value = await cfg.auto(batch); applied = await apply(); } finally { el.disabled = false; }
         }
         if (el.dataset.r === 'copy') {
           if (await copyText(prompt)) toast('Auftrag kopiert – in Claude einfügen');
@@ -1118,6 +1133,19 @@ export const openTextsBatchDialog = (store) => openTextBatchDialog(store, {
   intro: 'Claude schreibt zu jedem Spiel, worum es geht und wofür es sich pädagogisch eignet. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Gefüllt werden nur leere Felder; was du selbst geschrieben hast, bleibt.',
   noneText: 'Alle Spiele haben schon eine Beschreibung.',
   doneText: (n, left) => `Beschreibungen für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} offen` : ''}`,
+});
+
+/**
+ * Sammel-Auftrag „Einsatzkarten ergänzen“: Einsatzkarte, Varianten, Barrierefreiheit und Material.
+ * ids = nur diese Spiele (z. B. aus der Detailansicht); dann auch neu erstellen, wenn schon eine da ist.
+ */
+export const openEinsatzBatchDialog = (store, ids = null) => openTextBatchDialog(store, {
+  need: needsEinsatz, size: ids ? ids.length : EINSATZ_BATCH, prompt: einsatzPrompt, auto: recognizeEinsatz,
+  ...(ids ? { prefer: ids, only: true } : {}),
+  title: ids?.length === 1 ? 'Einsatzkarte erstellen' : 'Einsatzkarten ergänzen', againLabel: 'Einsatzkarten ergänzen', applyLabel: 'Einsatzkarten übernehmen',
+  intro: 'Claude schreibt zu jedem Spiel die Einsatzkarte: kurz erklärt, Rolle der Anleitung, Stolpersteine, Reflexionsfragen, Varianten (Einstieg, Original, Profi, Kooperativ), Hinweise zur Barrierefreiheit und den Schachtelinhalt zum Prüfen beim Verleih. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Du kannst alles danach anpassen.',
+  noneText: 'Alle Spiele haben schon eine Einsatzkarte.',
+  doneText: (n, left) => `Einsatzkarte für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} ohne` : ''}`,
 });
 
 // ================================================================= Kartei sichern

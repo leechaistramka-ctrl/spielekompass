@@ -11,6 +11,7 @@ import { decodeAnfrage, findGame, acceptAnfrage, anfrageItems } from './verleih.
 import { openDialog, toast } from '../core/ui.js';
 import { navigate } from '../core/router.js';
 import { coverHTML, hydrateCovers } from './game-ui.js';
+import { materialChecklistHTML, printEinsatz } from './einsatz-ui.js';
 import { playersText, durationText, ageText } from './game-data.js';
 import {
   sortPeople, LOAN_REMIND, DEFAULT_REMIND, playStats, daysSince, agoText, TONIGHT_TIMES, tonightCandidates, pickRandom,
@@ -87,7 +88,11 @@ export function openLoanDialog(store, game) {
       <div data-people></div>
       <p class="field-label">Erinnern nach</p>
       <div class="chips wrap" data-remind>${LOAN_REMIND.map((r) => `<button type="button" class="chip" data-days="${r.days}" aria-pressed="${r.days === remind}">${esc(r.label)}</button>`).join('')}</div>
-      <p class="hint small">Das Datum ist ${loan ? 'der Tag des Verleihens' : 'heute'}. Die Namen bleiben nur auf diesem Gerät.</p>`,
+      <p class="hint small">Das Datum ist ${loan ? 'der Tag des Verleihens' : 'heute'}. Die Namen bleiben nur auf diesem Gerät.</p>
+      ${!loan && (game.einsatz?.material || []).length ? `<p class="field-label">Vollständig bei Ausgabe?</p>
+        ${materialChecklistHTML(game, 'ausgabe')}
+        <p class="hint small">Was fehlt, abhaken entfernen. Das steht dann bei der Rückgabe dabei.</p>` : ''}
+      ${game.einsatz ? `<div class="btn-row"><button type="button" class="btn btn-ghost" data-loan-print>${icon('download')}<span>Einsatzkarte als PDF mitgeben</span></button></div>` : ''}`,
   });
   dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
     <button type="button" class="btn btn-ghost" data-close>Abbrechen</button>
@@ -105,9 +110,14 @@ export function openLoanDialog(store, game) {
       remind = Number(d.dataset.days);
       dlg.querySelectorAll('[data-days]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === remind)));
     }
+    if (e.target.closest('[data-loan-print]')) printEinsatz(store.get('games', game.id) || game);
     if (e.target.closest('[data-loan-save]') && who.length) {
+      // Ausgabe-Check: was beim Verleihen schon fehlte (nicht abgehakt), wandert mit zum Verleih.
+      const boxes = [...dlg.querySelectorAll('input[name="ausgabe"]')];
+      const fehlt = boxes.filter((b) => !b.checked).map((b) => game.einsatz.material[Number(b.value)]?.text).filter(Boolean);
+      const check = boxes.length ? { ausgabe: { at: todayISO(), fehlt } } : loan?.ausgabe ? { ausgabe: loan.ausgabe } : {};
       await store.update('games', game.id, {
-        loan: { personId: who[0], name: personName(store, who[0]), since: loan?.since || todayISO(), remindDays: remind, snoozeUntil: null, until: loan?.until || null },
+        loan: { personId: who[0], name: personName(store, who[0]), since: loan?.since || todayISO(), remindDays: remind, snoozeUntil: null, until: loan?.until || null, ...check },
       });
       dlg.close();
       toast(`Verliehen an ${personName(store, who[0])}`);
@@ -177,9 +187,51 @@ export async function openAnfrageDialog(store, code) {
   return dlg;
 }
 
-export async function returnLoan(store, game) {
-  await store.update('games', game.id, { loan: null, loanLog: addLoanLog(game) });
+/**
+ * Spiel ist zurück. extra.note = Notiz zu fehlenden Teilen (ersetzt die bisherige, leer = alles da),
+ * extra.feedback = Rückmeldung des Gastes (wird beim Spiel gesammelt).
+ */
+export async function returnLoan(store, game, extra = null) {
+  const patch = { loan: null, loanLog: addLoanLog(game) };
+  if (extra) {
+    patch.missingNote = String(extra.note || '').trim().slice(0, 500);
+    const text = String(extra.feedback || '').trim().slice(0, 800);
+    if (text) patch.feedback = [...(game.feedback || []), { date: todayISO(), name: game.loan?.name || '', text }].slice(-20);
+  }
+  await store.update('games', game.id, patch);
   toast(`${game.title} ist zurück`);
+}
+
+/** Dialog „Ist zurück“: Notiz zu fehlenden Teilen und Rückmeldung, dann zurück in die Sammlung. Liefert true, wenn zurückgegeben. */
+export function openReturnDialog(store, game) {
+  const loan = game.loan || {};
+  const fehlt = loan.ausgabe?.fehlt || [];
+  const dlg = openDialog({
+    title: `${game.title} ist zurück`,
+    subtitle: [loan.name ? `von ${loan.name}` : '', loan.since ? `seit ${shortDate(loan.since)}` : ''].filter(Boolean).join(' · '),
+    className: 'sheet-return',
+    bodyHTML: `
+      <div class="field"><label for="ret-note">Notiz zu fehlenden Teilen</label>
+        <textarea id="ret-note" rows="3" data-ret-note placeholder="z. B. 1 Banane fehlt, Ersatz angefragt">${esc(game.missingNote || '')}</textarea>
+        ${fehlt.length ? `<p class="hint small">Bei der Ausgabe fehlte schon: ${esc(fehlt.join(', '))}</p>` : '<p class="hint small">Leer lassen, wenn alles da ist.</p>'}</div>
+      <div class="field"><label for="ret-feedback">Rückmeldung</label>
+        <textarea id="ret-feedback" rows="3" data-ret-feedback placeholder="z. B. Hat mit 24 Kindern in 4 Gruppen gut funktioniert, Variante Kooperativ."></textarea>
+        <p class="hint small">Was hat ${esc(loan.name || 'der Gast')} erzählt? Wird beim Spiel unter der Einsatzkarte gesammelt.</p></div>`,
+  });
+  dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
+    <button type="button" class="btn btn-ghost" data-close>Abbrechen</button>
+    <button type="button" class="btn btn-primary" data-ret-save>${icon('check')}<span>Zurück in die Sammlung</span></button></footer>`);
+  return new Promise((resolve) => {
+    let done = false;
+    dlg.querySelector('[data-ret-save]').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      const g = store.get('games', game.id) || game;
+      if (g.loan) await returnLoan(store, g, { note: dlg.querySelector('[data-ret-note]').value, feedback: dlg.querySelector('[data-ret-feedback]').value });
+      done = true;
+      dlg.close();
+    });
+    dlg.addEventListener('close', () => resolve(done));
+  });
 }
 
 // ================================================================= Ausleihliste
@@ -219,8 +271,7 @@ export function openLoanListDialog(store) {
     const back = e.target.closest('[data-loan-back]');
     if (back) {
       const g = store.get('games', back.dataset.loanBack);
-      if (g?.loan) { back.disabled = true; await returnLoan(store, g); }
-      body.innerHTML = loanListHTML(store);
+      if (g?.loan && await openReturnDialog(store, g)) body.innerHTML = loanListHTML(store);
       return;
     }
     const open = e.target.closest('[data-loan-open]');

@@ -13,8 +13,9 @@ import { esc, plural, todayISO, addDaysISO, formatDate } from './core/utils.js';
 import { openDialog, openFormDialog, toast, emptyStateHTML } from './core/ui.js';
 import {
   CATEGORIES, COMPETENCES, TIME_STEPS, categoryLabel, mechanicLabel, competenceLabel,
-  playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames, videoSearchUrl,
+  playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames, videoSearchUrl, BARRIERS, barrierFits,
 } from './components/game-data.js';
+import { einsatzHTML, variantsHTML, barriersHTML, bindVariants } from './components/einsatz-ui.js';
 import { readShareLink, karteiFromData, encodeAnfrage, anfrageLink, anfrageText, kontaktArt, telDigits } from './components/verleih.js';
 import { parseShortHash, loadShort, loadCover } from './components/verleih-github.js';
 
@@ -30,7 +31,7 @@ const FOLD_KEY = 'leeway-spielekompass-gast-filter';
 let folded = (() => { try { return localStorage.getItem(FOLD_KEY) !== 'offen'; } catch { return true; } })();
 /** Zahl der gesetzten Filter (ohne Suche) für die Beschriftung des Knopfs. */
 const activeCount = () => [filter.players != null, filter.age != null, filter.time != null, filter.frei].filter(Boolean).length
-  + filter.competences.length + filter.categories.length;
+  + filter.competences.length + filter.categories.length + filter.barriers.length;
 const foldLabel = () => {
   const n = activeCount();
   return `${folded ? 'Filter zeigen' : 'Filter ausblenden'}${n ? ` (${n} aktiv)` : ''}`;
@@ -152,6 +153,12 @@ function controlsHTML() {
         ${COMPETENCES.filter((c) => comps.has(c.id)).map((c) => chip('competences', c.id, c.label, filter.competences.includes(c.id))).join('')}
       </div>
     </div>` : ''}
+    ${games.some((g) => Object.keys(g.einsatz?.barriere || {}).length) ? `<div class="finder-block">
+      <p class="finder-label">${icon('shield')} Barrierefreiheit</p>
+      <div class="chips wrap" role="group" aria-label="Barrierefreiheit">
+        ${BARRIERS.filter((b) => games.some((g) => barrierFits(g, b.id))).map((b) => chip('barriers', b.id, b.filter, filter.barriers.includes(b.id))).join('')}
+      </div>
+    </div>` : ''}
     ${cats.size ? `<div class="finder-block">
       <p class="finder-label">${icon('dice')} Spielart</p>
       <div class="chips" role="group" aria-label="Spielart">
@@ -256,10 +263,9 @@ function detailHTML(g) {
       ${g.weight ? fact('compass', 'Komplexität', `${String(g.weight).replace('.', ',')} von 5`) : ''}
     </div>
     ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
-    ${g.pedagogy || (g.competences || []).length ? `<section class="panel"><h2>Pädagogisch</h2>
-      ${g.pedagogy ? `<p class="game-text">${esc(g.pedagogy)}</p>` : ''}
-      ${(g.competences || []).length ? `<p class="finder-label">Fördert</p><div class="game-badges">${badges(g.competences, competenceLabel)}</div>` : ''}
-    </section>` : ''}
+    ${einsatzHTML(g, { guest: true })}
+    ${variantsHTML(g)}
+    ${barriersHTML(g)}
     ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
       <div class="game-badges">${badges(g.mechanics || [], mechanicLabel)}${badges(g.tags || [], null, 'badge-tag')}</div>
     </section>` : ''}
@@ -285,6 +291,7 @@ function openGame(start) {
   if (!order.length || order[pos]?.id !== start.id) { order.splice(0, order.length, start); pos = 0; }
   const dlg = openDialog({ title: start.title, subtitle: '', className: 'sheet-guest-game', bodyHTML: '' });
   const inner = dlg.querySelector('.sheet-inner');
+  bindVariants(dlg);
   inner.insertAdjacentHTML('beforeend', `<footer class="sheet-foot">
     ${order.length > 1 ? `<nav class="game-pager" aria-label="Durch die Spiele blättern">
       <button type="button" class="btn btn-icon btn-ghost" data-pager="prev" aria-label="Vorheriges Spiel">${icon('chevron-left')}</button>

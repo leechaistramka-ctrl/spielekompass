@@ -794,9 +794,17 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       assert(g.loan.snoozeUntil, 'Später nicht gemerkt');
       await pp.goto(BASE + '#/games/' + first.id);
       await pp.click('.game-loan [data-g="loan-back"]');
+      // „Ist zurück“: Notiz zu fehlenden Teilen und Rückmeldung (keine Materialliste)
+      await pp.waitForSelector('dialog.sheet-return[open]');
+      assert(!(await pp.locator('dialog.sheet-return input[type="checkbox"]').count()), 'Rückgabe soll keine Materialliste zeigen');
+      await pp.fill('dialog.sheet-return [data-ret-note]', '1 Karte fehlt');
+      await pp.fill('dialog.sheet-return [data-ret-feedback]', 'Hat mit 6 Kindern gut geklappt');
+      await pp.click('dialog.sheet-return [data-ret-save]');
       await pp.waitForSelector('.game-loan:not(.is-loaned)');
       g = (await col('games')).find((x) => x.id === first.id);
       assert(!g.loan, 'Verleih nicht beendet');
+      assert(g.missingNote === '1 Karte fehlt' && g.feedback?.[0]?.text === 'Hat mit 6 Kindern gut geklappt' && g.feedback[0].name === 'Anna', 'Notiz oder Rückmeldung nicht gespeichert: ' + JSON.stringify([g.missingNote, g.feedback]));
+      assert((await pp.textContent('[data-einsatz]')).includes('Hat mit 6 Kindern gut geklappt'), 'Rückmeldung nicht bei der Einsatzkarte');
       assert(g.loanLog?.[0]?.name === 'Anna' && g.loanLog[0].back, 'Frühere Ausleihe nicht gemerkt: ' + JSON.stringify(g.loanLog));
     });
 
@@ -1644,6 +1652,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(list.includes('2 Spiele sind gerade verliehen') && list.includes('NAME-GEHEIM') && list.includes('Ben Gast') && list.includes('zurück bis'), 'Ausleihliste unvollständig: ' + list);
     assert((await p.locator('dialog.sheet-loanlist .loan-row').first().textContent()).includes('Dixit'), 'Am längsten verliehenes Spiel nicht zuerst');
     await p.click('dialog.sheet-loanlist .loan-row:has-text("Pandemie") [data-loan-back]');
+    await p.click('dialog.sheet-return[open] [data-ret-save]');
     await p.waitForFunction(() => document.querySelector('dialog.sheet-loanlist')?.textContent.includes('Früher ausgeliehen'));
     list = await p.textContent('dialog.sheet-loanlist');
     assert(list.includes('1 Spiel ist gerade verliehen'), 'Zähler nach Rückgabe falsch: ' + list);
@@ -1867,6 +1876,97 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Einsatzkarte: Auftrag an Claude, Varianten und Barrierefreiheit ausklappbar, Filter, Ausgabe-Check, Gäste', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const id = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      await s.create('games', { title: 'Halli Galli', playersMin: 2, playersMax: 6, durationMin: 15, ageMin: 6, category: 'kinder', mechanics: ['reaktion'], competences: ['reaktion', 'impulskontrolle'], tags: [], cover: false, recognition: { status: 'done' } });
+      await s.create('games', { title: 'Ohne Karte', playersMin: 2, playersMax: 4, mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' } });
+      return s.list('games').find((g) => g.title === 'Halli Galli').id;
+    });
+    // Kartei: Hinweis auf fehlende Einsatzkarten, noch kein Barrierefreiheits-Filter
+    await p.goto(BASE + '#/games');
+    await p.waitForSelector('[data-einsatz-bar]');
+    assert(!(await p.locator('[data-barrier-filter]').count()), 'Filter ohne Angaben sichtbar');
+    // Detail: Knopf erstellt den Auftrag nur für dieses Spiel
+    await p.goto(BASE + '#/games/' + id);
+    await p.click('[data-einsatz] [data-g="einsatz-make"]');
+    await p.waitForSelector('dialog[open].sheet-batch');
+    const prompt = await p.textContent('dialog[open] .recog-prompt pre');
+    assert(prompt.includes('"auftrag": "einsatz"') && prompt.includes('Halli Galli') && !prompt.includes('Ohne Karte') && prompt.includes('barriere'), 'Auftrag falsch');
+    const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'einsatz', spiele: [{ kennung: id, titel: 'Darf nicht übernommen werden', einsatz: {
+      kurz: 'Fruchtkarten aufdecken, bei 5 gleichen läuten.', rolle: 'Erst mitspielen, dann beobachten.', stolpersteine: 'Schnelle dominieren.',
+      fragen: ['Wie war es, zu früh zu läuten?', 'Was hilft dir, ruhig zu bleiben?'],
+      varianten: [{ stufe: 'Einstieg', text: 'Nur zwei Fruchtsorten.', ziel: 'Genau hinsehen', minuten: 10 }, { stufe: 'original', text: 'Wie in der Spielregel.' }, { stufe: 'profi', text: 'Läuten bei 7.' }, { stufe: 'kooperativ', text: 'Alle gegen die Uhr.', ziel: 'Weniger Frust' }],
+      barriere: { lesen: { stufe: 'gut', text: 'Kein Lesen nötig' }, farben: { stufe: 'gut', text: 'Formen helfen' }, reize: { stufe: 'schwer', text: 'Laut und hektisch' }, motorik: 'unsinn' },
+      anpassung: 'Auf den Tisch tippen statt läuten.',
+      material: [{ text: '56 Fruchtkarten', detail: 'je 14 pro Frucht' }, { text: '1 Glocke' }, 'Spielregel'],
+    } }] }) + '\n```';
+    await p.fill('dialog[open] [data-r-answer]', answer);
+    await p.click('dialog[open] [data-r="apply"]');
+    await p.waitForFunction((gid) => !!window.__leeway.store.get('games', gid).einsatz, id);
+    const g = await p.evaluate((gid) => window.__leeway.store.get('games', gid), id);
+    assert(g.title === 'Halli Galli' && g.einsatz.varianten.length === 4 && g.einsatz.varianten[0].stufe === 'einstieg' && g.einsatz.material.length === 3, 'Einsatzkarte falsch gelesen: ' + JSON.stringify(g.einsatz));
+    assert(g.einsatz.barriere.lesen.stufe === 'gut' && !g.einsatz.barriere.motorik, 'Barrierefreiheit falsch gelesen');
+    // Einsatzkarte offen, Varianten und Barrierefreiheit eingeklappt
+    await p.waitForSelector('[data-einsatz] [data-g="einsatz-print"]');
+    const card = await p.textContent('[data-einsatz]');
+    assert(card.includes('Fruchtkarten aufdecken') && card.includes('Erst mitspielen') && card.includes('Was hilft dir'), 'Einsatzkarte unvollständig: ' + card);
+    assert(!(await p.getAttribute('[data-variants]', 'open')) && !(await p.getAttribute('[data-barriers]', 'open')), 'Varianten oder Barrierefreiheit nicht eingeklappt');
+    await p.click('[data-variants] > summary');
+    assert(await p.isVisible('[data-variant="einstieg"]') && !(await p.isVisible('[data-variant="profi"]')), 'Einstieg nicht zuerst');
+    await p.click('[data-variant-pick="profi"]');
+    assert(await p.isVisible('[data-variant="profi"]') && !(await p.isVisible('[data-variant="einstieg"]')), 'Stufe wechselt nicht');
+    await p.click('[data-barriers] > summary');
+    assert((await p.textContent('[data-barriers]')).includes('Auf den Tisch tippen'), 'Anpassungstipp fehlt');
+    // Anpassen: eigene Änderung bleibt auch bei erneuter Erkennung
+    await p.click('[data-g="einsatz-edit"]');
+    await fillDialog(p, { kurz: 'Eigener Text' });
+    await submitDialog(p);
+    await p.waitForFunction((gid) => window.__leeway.store.get('games', gid).einsatz.kurz === 'Eigener Text' && window.__leeway.store.get('games', gid).einsatz.edited, id);
+    // Filter Barrierefreiheit in der Kartei
+    await p.goto(BASE + '#/games');
+    await p.waitForSelector('[data-barrier-filter]');
+    await p.click('[data-barrier-filter] [data-id="lesen"]');
+    await p.waitForFunction(() => document.querySelectorAll('.game-card').length === 1);
+    assert((await p.textContent('.game-card')).includes('Halli Galli'), 'Filter Ohne Lesen falsch');
+    await p.click('[data-barrier-filter] [data-id="reize"]');
+    await p.waitForFunction(() => document.querySelectorAll('.game-card').length === 0);
+    // Verleihen mit Ausgabe-Check; Rückgabe zeigt, was schon fehlte
+    await p.evaluate(() => window.__leeway.store.create('people', { name: 'Klasse 2b' }));
+    await p.goto(BASE + '#/games/' + id);
+    await p.click('[data-g="loan"]');
+    await p.waitForSelector('dialog.sheet-loan[open] input[name="ausgabe"]');
+    assert(await p.locator('dialog.sheet-loan input[name="ausgabe"]').count() === 3, 'Materialliste fehlt');
+    await p.locator('dialog.sheet-loan input[name="ausgabe"]').nth(1).uncheck();
+    await p.click('dialog.sheet-loan [data-person]:has-text("Klasse 2b")');
+    await p.click('dialog.sheet-loan[open] [data-loan-save]');
+    await p.waitForFunction((gid) => window.__leeway.store.get('games', gid).loan?.ausgabe, id);
+    const loan = await p.evaluate((gid) => window.__leeway.store.get('games', gid).loan, id);
+    assert(JSON.stringify(loan.ausgabe.fehlt) === '["1 Glocke"]', 'Ausgabe-Check falsch: ' + JSON.stringify(loan.ausgabe));
+    await p.click('.game-loan [data-g="loan-back"]');
+    await p.waitForSelector('dialog.sheet-return[open]');
+    assert((await p.textContent('dialog.sheet-return')).includes('Bei der Ausgabe fehlte schon: 1 Glocke'), 'Hinweis aus der Ausgabe fehlt');
+    await p.click('dialog.sheet-return [data-ret-save]');
+    await p.waitForSelector('.game-loan:not(.is-loaned)');
+    // Gäste: Einsatzkarte offen, Varianten und Barrierefreiheit ausklappbar, ohne Schachtelinhalt, Notizen und Rückmeldungen
+    const url = await p.evaluate(async () => (await (await import('./js/components/verleih.js')).buildShareLink(window.__leeway.store, { titel: 'Test' })).url);
+    const gp = await c.newPage();
+    await gp.goto(url);
+    await gp.waitForSelector('.guest-card');
+    await gp.click('.guest-card:has-text("Halli Galli")');
+    await gp.waitForSelector('dialog[open] [data-einsatz]');
+    const guest = await gp.textContent('dialog[open] .sheet-body');
+    assert(guest.includes('Eigener Text') && guest.includes('Varianten') && guest.includes('Barrierefreiheit') && !guest.includes('56 Fruchtkarten'), 'Gast-Ansicht falsch: ' + guest);
+    assert(!(await gp.locator('dialog[open] [data-g="einsatz-edit"]').count()), 'Gast kann anpassen');
+    assert(!(await gp.getAttribute('dialog[open] [data-variants]', 'open')), 'Varianten beim Gast nicht eingeklappt');
+    await gp.click('dialog[open] [data-variants] > summary');
+    await gp.click('dialog[open] [data-variant-pick="kooperativ"]');
+    assert(await gp.isVisible('dialog[open] [data-variant="kooperativ"]'), 'Gast kann Stufe nicht wechseln');
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Verleih-Link: volle Infos gekürzt, kurzer Link ohne Beschreibungen, alte Links lesbar', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const r = await p.evaluate(async () => {
@@ -1879,7 +1979,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       return { fullLen: full.length, kurzLen: kurz.length, descLen: back.description.length, ends: back.description.endsWith('…'), video: back.videoUrl, weight: back.weight,
         json: JSON.stringify(full), altDesc: alt.description, altExp: alt.expansions.length };
     });
-    assert(r.fullLen === 27 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
+    assert(r.fullLen === 28 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
     assert(r.descLen <= 900 && r.ends, 'Beschreibung nicht gekürzt: ' + r.descLen);
     assert(r.video === '' && r.weight === null, 'Unsichere Werte durchgelassen');
     assert(!r.json.includes('GEHEIM'), 'Private Angaben in der Zeile');

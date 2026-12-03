@@ -14,6 +14,12 @@
  *   labels: ['favorit', …],                // eigene Markierungen, siehe LABELS
  *   videoUrl, videoChannel,                // deutsches Erklärvideo (YouTube), optional
  *   expansions: [{ key, name, bggId, year, owned, source: 'bgg' | 'claude' | 'hand' }],
+ *   einsatz: { kurz, rolle, stolpersteine, fragen: [], anpassung,   // Einsatzkarte (von Claude, anpassbar)
+ *     varianten: [{ stufe: 'einstieg' | 'original' | 'profi' | 'kooperativ', text, ziel, minuten }],
+ *     barriere: { lesen | sprache | farben | motorik | reize | konkurrenz: { stufe: 'gut' | 'mittel' | 'schwer', text } },
+ *     material: [{ text, detail }], at },
+ *   missingNote,                           // Notiz zu fehlenden Teilen (bei der Rückgabe)
+ *   feedback: [{ date, name, text }],      // Rückmeldungen nach dem Verleih
  *   cover: true | false, coverAt,          // Titelbild liegt in IndexedDB (core/image-store.js)
  *   recognition: { status: 'open' | 'done', at, confidence: 'hoch' | 'mittel' | 'niedrig' },
  *   createdAt, updatedAt
@@ -193,15 +199,15 @@ export const sortExpansions = (list = []) => [...list].sort((a, b) => Number(b.o
   || (a.year || 9999) - (b.year || 9999) || String(a.name).localeCompare(String(b.name), 'de'));
 
 // ---------------------------------------------------------------- Filtern
-export const emptyFilter = () => ({ players: null, age: null, time: null, categories: [], mechanics: [], competences: [], labels: [], query: '' });
+export const emptyFilter = () => ({ players: null, age: null, time: null, categories: [], mechanics: [], competences: [], labels: [], barriers: [], query: '' });
 
 /** Anzahl gesetzter Filter (jede gewählte Kompetenz, Spielart und Mechanik zählt einzeln). */
 export const filterCount = (f) =>
   [f.players, f.age, f.time].filter((v) => v != null).length
-  + f.categories.length + f.mechanics.length + f.competences.length + (f.labels || []).length + (f.query.trim() ? 1 : 0);
+  + f.categories.length + f.mechanics.length + f.competences.length + (f.labels || []).length + (f.barriers || []).length + (f.query.trim() ? 1 : 0);
 
 export const filterActive = (f) =>
-  f.players != null || f.age != null || f.time != null || f.categories.length || f.mechanics.length || f.competences.length || (f.labels || []).length || !!f.query.trim();
+  f.players != null || f.age != null || f.time != null || f.categories.length || f.mechanics.length || f.competences.length || (f.labels || []).length || (f.barriers || []).length || !!f.query.trim();
 
 /**
  * Wendet den Filter an und sortiert nach Passung.
@@ -209,6 +215,7 @@ export const filterActive = (f) =>
  * - Mechaniken: Alle gewählten müssen zutreffen.
  * - Eigene Labels: mindestens eines der gewählten muss gesetzt sein.
  * - Kompetenzen: mindestens eine muss zutreffen; je mehr, desto weiter oben.
+ * - Barrierefreiheit: alle gewählten müssen zutreffen. Spiele ohne Angaben dazu fallen heraus.
  * Liefert [{ game, hits, ideal, tight }].
  */
 export function filterGames(games, f) {
@@ -225,6 +232,7 @@ export function filterGames(games, f) {
     if ((f.labels || []).length && !f.labels.some((l) => (l === 'verliehen' ? !!g.loan : l === 'pruefen' ? !!g.check : (g.labels || []).includes(l)))) continue;
     const mech = g.mechanics || [];
     if (f.mechanics.some((m) => !mech.includes(m))) continue;
+    if ((f.barriers || []).some((b) => !barrierFits(g, b))) continue;
     const hits = f.competences.filter((c) => (g.competences || []).includes(c)).length;
     if (f.competences.length && !hits) continue;
     if (q && !norm([g.title, g.publisher, g.description, g.pedagogy, g.notes, ...(g.tags || []),
@@ -237,6 +245,133 @@ export function filterGames(games, f) {
   }
   return out.sort((a, b) => b.hits - a.hits || Number(b.ideal) - Number(a.ideal) || Number(a.tight) - Number(b.tight) ||
     String(a.game.title).localeCompare(String(b.game.title), 'de'));
+}
+
+
+// ---------------------------------------------------------------- Einsatzkarte, Varianten, Barrierefreiheit
+/** Stufen der Varianten in fester Reihenfolge. */
+export const VARIANTS = [
+  { id: 'einstieg', label: 'Einstieg' },
+  { id: 'original', label: 'Original' },
+  { id: 'profi', label: 'Profi' },
+  { id: 'kooperativ', label: 'Kooperativ' },
+];
+export const variantLabel = (id) => VARIANTS.find((v) => v.id === id)?.label || id;
+
+/**
+ * Bereiche der Barrierefreiheit. Je Bereich eine Stufe: gut (unproblematisch), mittel, schwer (Hürde).
+ * filter = Name des Filters in der Kartei; er trifft zu, wenn die Stufe in `ok` liegt.
+ */
+export const BARRIERS = [
+  { id: 'lesen', label: 'Lesen', filter: 'Ohne Lesen', ok: ['gut'], hint: 'gut = kein Lesen nötig, mittel = wenig Text, schwer = viel Text' },
+  { id: 'sprache', label: 'Sprache', filter: 'Wenig Sprache', ok: ['gut'], hint: 'gut = kaum reden oder erklären, mittel = etwas, schwer = das Spiel lebt vom Reden' },
+  { id: 'farben', label: 'Farben', filter: 'Farbsehschwäche ok', ok: ['gut'], hint: 'gut = auch bei Farbsehschwäche spielbar (Formen, Symbole), mittel = mit kleiner Hilfe, schwer = Farben sind entscheidend' },
+  { id: 'motorik', label: 'Feinmotorik', filter: 'Wenig Feinmotorik', ok: ['gut'], hint: 'gut = große Teile, kein Geschick, mittel = kleine Teile, schwer = Geschicklichkeit, Stapeln' },
+  { id: 'reize', label: 'Reizdichte', filter: 'Reizarm', ok: ['gut'], hint: 'gut = ruhig, kein Zeitdruck, mittel = etwas Trubel, schwer = laut, hektisch, Zeitdruck (z. B. bei ADHS oder Autismus beachten)' },
+  { id: 'konkurrenz', label: 'Konkurrenz', filter: 'Ohne Ausscheiden', ok: ['gut', 'mittel'], hint: 'gut = kein Ausscheiden, kein Ärgern, mittel = Wettstreit ohne Ausscheiden, schwer = Ausscheiden oder direktes Ärgern' },
+];
+const BAR = byId(BARRIERS);
+export const BARRIER_LEVELS = ['gut', 'mittel', 'schwer'];
+
+/** Trifft ein Barrierefreiheits-Filter auf das Spiel zu? Ohne Angabe: nein. */
+export function barrierFits(g, id) {
+  const level = g.einsatz?.barriere?.[id]?.stufe;
+  return !!level && !!BAR.get(id)?.ok.includes(level);
+}
+export const hasEinsatz = (g) => !!g.einsatz && !!(g.einsatz.kurz || (g.einsatz.varianten || []).length || Object.keys(g.einsatz.barriere || {}).length);
+
+const EINSATZ_RULES = `- einsatz: die Einsatzkarte für die pädagogische Arbeit, alles auf Deutsch, kurz und praktisch:
+  - kurz: 1 bis 2 Sätze, wie das Spiel geht, so dass man es sofort erklären kann
+  - rolle: Rolle der Anleitung (mitspielen, beobachten, Schiedsrichter …), 1 bis 2 Sätze
+  - stolpersteine: typische Schwierigkeiten in Gruppen, 1 bis 2 Sätze
+  - fragen: 2 bis 3 Reflexionsfragen für danach
+  - varianten: je ein Eintrag für die Stufen ${VARIANTS.map((v) => v.id).join(', ')} (kooperativ nur, wenn es sinnvoll geht). text = was man ändert (bei original: „Wie in der Spielregel.“), ziel = was die Variante fördert (wenige Worte), minuten = ungefähre Dauer
+  - barriere: für ${BARRIERS.map((b) => b.id).join(', ')} je stufe (gut, mittel oder schwer) und text (ein kurzer Satz). Bedeutung: ${BARRIERS.map((b) => `${b.id}: ${b.hint}`).join('; ')}
+  - anpassung: 1 bis 2 konkrete Tipps, wie man Hürden senkt (z. B. Symbolkarten statt Text, Sanduhr weglassen, größere Marker)
+  - material: der Inhalt der Schachtel zum Prüfen bei Ausgabe und Rückgabe, je Teil mit Anzahl (text) und optional Aufteilung (detail), z. B. {"text": "56 Fruchtkarten", "detail": "je 14 Erdbeeren, Bananen, Limetten, Pflaumen"}. Möglichst nach Spielregel oder BoardGameGeek, sonst weglassen`;
+
+const EINSATZ_ITEM = `"einsatz": {"kurz": "…", "rolle": "…", "stolpersteine": "…", "fragen": ["…"],
+     "varianten": [{"stufe": "einstieg", "text": "…", "ziel": "…", "minuten": 10}],
+     "barriere": {"lesen": {"stufe": "gut", "text": "…"}},
+     "anpassung": "…", "material": [{"text": "…", "detail": "…"}]}`;
+
+export const EINSATZ_BATCH = 4; // so viele Spiele je Sammel-Auftrag (die Antwort ist lang)
+/** Spiele ohne Einsatzkarte. */
+export const needsEinsatz = (g) => !g.sample && !!g.title && g.title !== NEW_TITLE && !hasEinsatz(g);
+
+/** Text-Auftrag nur für Einsatzkarte, Varianten, Barrierefreiheit und Material (ohne Fotos, kostet nichts extra). */
+export function einsatzPrompt(games) {
+  const list = games.map((g) => `- Kennung ${g.id}: „${g.title}“${g.publisher ? `, ${g.publisher}` : ''}${g.year ? `, ${g.year}` : ''}${g.bggId ? `, BoardGameGeek-Nummer ${g.bggId}` : ''}`).join('\n');
+  return `Ich arbeite pädagogisch mit Gesellschaftsspielen (Kita, Schule, Jugendarbeit) und verleihe sie. Bitte erstelle mir zu ${games.length === 1 ? 'diesem Spiel' : `jedem dieser ${games.length} Spiele`} eine Einsatzkarte:
+${list}
+
+${EINSATZ_RULES}
+- Nutze bei Bedarf die Websuche (z. B. BoardGameGeek, Spielregel des Verlags). Jedes Spiel genau einmal, mit seiner Kennung.
+
+Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
+\`\`\`json
+{"${ANSWER_MARK}": 1, "auftrag": "einsatz", "spiele": [
+  {"kennung": "…", ${EINSATZ_ITEM}}
+]}
+\`\`\`
+Kennst du ein Spiel nicht sicher, lass es weg. Erfinde nichts.`;
+}
+
+/** Liest die Einsatzkarte aus Claudes Antwort. Liefert undefined, wenn nichts Brauchbares drinsteht. */
+export function readEinsatz(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const list = (v, n, max) => (Array.isArray(v) ? v.map((x) => text(typeof x === 'string' ? x : '', max)).filter(Boolean).slice(0, n) : []);
+  const out = {
+    kurz: text(raw.kurz, 500) || '',
+    rolle: text(raw.rolle, 500) || '',
+    stolpersteine: text(raw.stolpersteine, 500) || '',
+    fragen: list(raw.fragen, 4, 200),
+    anpassung: text(raw.anpassung, 500) || '',
+    varianten: [],
+    barriere: {},
+    material: [],
+  };
+  const vlist = Array.isArray(raw.varianten) ? raw.varianten : [];
+  for (const v of VARIANTS) {
+    const it = vlist.find((x) => x && norm(String(x.stufe || '')).startsWith(v.id.slice(0, 4)));
+    const t = it && text(it.text, 500);
+    if (t) out.varianten.push({ stufe: v.id, text: t, ziel: text(it.ziel, 80) || '', minuten: toInt(it.minuten, 1, 600) || null });
+  }
+  const b = raw.barriere && typeof raw.barriere === 'object' ? raw.barriere : {};
+  for (const x of BARRIERS) {
+    const it = b[x.id];
+    const stufe = norm(String((it && typeof it === 'object' ? it.stufe : it) || ''));
+    if (BARRIER_LEVELS.includes(stufe)) out.barriere[x.id] = { stufe, text: (it && typeof it === 'object' && text(it.text, 200)) || '' };
+  }
+  out.material = (Array.isArray(raw.material) ? raw.material : []).slice(0, 20)
+    .map((m) => (typeof m === 'string' ? { text: text(m, 100), detail: '' } : m && typeof m === 'object' ? { text: text(m.text, 100), detail: text(m.detail, 160) || '' } : null))
+    .filter((m) => m && m.text);
+  const e = { ...out, at: new Date().toISOString() };
+  return hasEinsatz({ einsatz: e }) ? e : undefined;
+}
+
+/** Einsatzkarte aus dem Formular „Anpassen“: Textfelder in die gespeicherte Form bringen. */
+export function einsatzFromForm(prev = {}, v = {}) {
+  const lines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const varianten = VARIANTS.map((x) => {
+    const t = String(v[`var_${x.id}`] || '').trim();
+    const old = (prev.varianten || []).find((o) => o.stufe === x.id) || {};
+    return t ? { stufe: x.id, text: t.slice(0, 500), ziel: String(v[`ziel_${x.id}`] ?? old.ziel ?? '').trim().slice(0, 80), minuten: old.minuten || null } : null;
+  }).filter(Boolean);
+  const material = lines(v.material).slice(0, 20).map((l) => {
+    const [a, ...rest] = l.split(/\s+[–-]\s+/);
+    return { text: a.slice(0, 100), detail: rest.join(' – ').slice(0, 160) };
+  });
+  return {
+    ...prev,
+    kurz: String(v.kurz || '').trim().slice(0, 500),
+    rolle: String(v.rolle || '').trim().slice(0, 500),
+    stolpersteine: String(v.stolpersteine || '').trim().slice(0, 500),
+    fragen: lines(v.fragen).slice(0, 4),
+    anpassung: String(v.anpassung || '').trim().slice(0, 500),
+    varianten, material, barriere: prev.barriere || {},
+    at: prev.at || new Date().toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------- Sortierung
@@ -324,13 +459,13 @@ ${many ? `Es geht um ${entries.length} Spiele. Die Fotos sind in dieser Reihenfo
 ${list}
 
 Erkenne jedes Spiel anhand der Schachtel bzw. des Titels. Nimm Spieleranzahl, Spieldauer, Alter und Komplexität möglichst von BoardGameGeek, sonst von der Schachtel. Wichtig ist vor allem die Nummer des Spiels bei BoardGameGeek (bgg_id). Ordne dann ein:
-${VOCAB()}${photos ? `
+${VOCAB()}${many ? '' : `\n${EINSATZ_RULES}`}${photos ? `
 - zuschnitt (nur bei Spielen mit Foto): der Bereich des Fotos, in dem die Vorderseite der Schachtel liegt, als Anteile des ganzen Bildes von 0 bis 1 (x und y = linke obere Ecke, breite, hoehe). Möglichst eng an die Kanten der Schachtel.` : ''}
 
 Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
 \`\`\`json
 {"${ANSWER_MARK}": 1, "spiele": [
-  ${ANSWER_ITEM.replace('ZUSCHNITT', crop)}
+  ${ANSWER_ITEM.replace('ZUSCHNITT', many ? crop : `${crop},\n   ${EINSATZ_ITEM}`)}
 ]}
 \`\`\`
 Unbekannte Werte lässt du weg oder setzt null. Erfinde nichts.`;
@@ -355,13 +490,14 @@ Recherchiere mit der Websuche:
 Ordne dann ein:
 ${VOCAB()}
 - komplexitaet: BoardGameGeek-Weight als Zahl
-- quellen: die Adressen, die du genutzt hast${hasPhoto ? `
+- quellen: die Adressen, die du genutzt hast
+${EINSATZ_RULES}${hasPhoto ? `
 - zuschnitt: der Bereich des Fotos, in dem die Vorderseite der Schachtel liegt, als Anteile des ganzen Bildes von 0 bis 1 (x und y = linke obere Ecke, breite, hoehe). Möglichst eng an die Kanten der Schachtel.` : ''}
 
 Antworte am Ende mit genau einem JSON-Codeblock in diesem Format:
 \`\`\`json
 {"${ANSWER_MARK}": 1, "spiele": [
-  ${ANSWER_ITEM.replace('"kennung": "…"', `"kennung": "${game.id}"`).replace('ZUSCHNITT', crop)}
+  ${ANSWER_ITEM.replace('"kennung": "…"', `"kennung": "${game.id}"`).replace('ZUSCHNITT', `${crop},\n   ${EINSATZ_ITEM}`)}
 ]}
 \`\`\`
 Unbekannte Werte lässt du weg oder setzt null. Erfinde nichts.`;
@@ -600,6 +736,7 @@ function itemPatch(it) {
     description: text(it.beschreibung),
     pedagogy: text(it.paedagogik),
     ...readDuration(it),
+    einsatz: readEinsatz(it.einsatz),
   };
   const weight = Number.parseFloat(it.komplexitaet);
   if (Number.isFinite(weight) && weight >= 1 && weight <= 5) patch.weight = Math.round(weight * 100) / 100;
@@ -647,6 +784,7 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
   const onlyDuration = data?.auftrag === 'spielzeit';
   const onlyImages = data?.auftrag === 'bilder';
   const onlyTexts = data?.auftrag === 'texte';
+  const onlyEinsatz = data?.auftrag === 'einsatz';
   const used = new Set();
   const result = [];
   items.forEach((it, n) => {
@@ -674,6 +812,12 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
       if (d) patch.description = d;
       if (p) patch.pedagogy = p;
       if (Object.keys(patch).length) result.push({ id, patch, onlyTexts: true });
+      return;
+    }
+    if (onlyEinsatz) {
+      // Sammel-Auftrag: nur die Einsatzkarte, alles andere bleibt unverändert.
+      const einsatz = readEinsatz(it.einsatz || it);
+      if (einsatz) result.push({ id, patch: { einsatz }, onlyPatch: true });
       return;
     }
     if (onlyDuration) {
