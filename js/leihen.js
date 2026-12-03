@@ -16,6 +16,13 @@ import {
   playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames, videoSearchUrl, BARRIERS, barrierFits,
 } from './components/game-data.js';
 import { einsatzHTML, variantsHTML, barriersHTML, bindVariants } from './components/einsatz-ui.js';
+import {
+  EIGNUNG, DIMENSIONEN, THEMEN, KONTROVERS, SETTINGS as POL_SETTINGS, emptyPolFilter, polFilterCount, filterPol, polChecked, polSuitable,
+  stepTimes, unitMeta, dimLabel, themaLabel,
+} from './components/politik-data.js';
+import {
+  perspectiveSwitchHTML, applyPerspectiveClass, polBadgesHTML, politikHTML, interventionsHTML, cardWrapHTML, bindCardTabs, SCALE_ICON,
+} from './components/politik-ui.js';
 import { readShareLink, karteiFromData, encodeAnfrage, anfrageLink, anfrageText, kontaktArt, telDigits } from './components/verleih.js';
 import { parseShortHash, loadShort, loadCover } from './components/verleih-github.js';
 
@@ -25,13 +32,25 @@ const $view = document.getElementById('view');
 let kartei = null;
 let games = [];
 let filter = { ...emptyFilter(), frei: false };
+let polFilter = emptyPolFilter();
+
+// Perspektive „Politische Bildung“: nur, wenn die Kartei politische Einordnungen oder Einheiten enthält. Merkt sich das Gerät des Gastes.
+const PERSP_KEY = 'leeway-spielekompass-gast-perspektive';
+let pol = (() => { try { return localStorage.getItem(PERSP_KEY) === 'pol'; } catch { return false; } })();
+const hasPol = () => games.some(polChecked) || (kartei?.units || []).length > 0;
+const isPol = () => pol && hasPol();
+/** Spiele in der aktuellen Sicht, gefiltert: [{ game, hits, ideal }]. */
+const results = () => {
+  const base = filterGames(games, filter).filter((r) => !filter.frei || r.game.status === 'frei');
+  return isPol() ? filterPol(base, polFilter) : base;
+};
 
 // Filter ein- und ausklappen. Eingeklappt ist Standard: Viele scrollen einfach durch.
 const FOLD_KEY = 'leeway-spielekompass-gast-filter';
 let folded = (() => { try { return localStorage.getItem(FOLD_KEY) !== 'offen'; } catch { return true; } })();
 /** Zahl der gesetzten Filter (ohne Suche) für die Beschriftung des Knopfs. */
 const activeCount = () => [filter.players != null, filter.age != null, filter.time != null, filter.frei].filter(Boolean).length
-  + filter.competences.length + filter.categories.length + filter.barriers.length;
+  + (isPol() ? polFilterCount(polFilter) : filter.competences.length + filter.categories.length + filter.barriers.length);
 const foldLabel = () => {
   const n = activeCount();
   return `${folded ? 'Filter zeigen' : 'Filter ausblenden'}${n ? ` (${n} aktiv)` : ''}`;
@@ -107,8 +126,8 @@ function cardHTML({ game: g, hits, ideal }) {
       ${g.description || g.pedagogy ? `<p class="guest-teaser small">${esc(g.description || g.pedagogy)}</p>` : ''}
       <div class="game-badges">
         ${statusBadge(g)}
-        ${g.category ? `<span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span>` : ''}
-        ${filter.competences.length ? `<span class="badge is-hit">${icon('check')}${hits} von ${filter.competences.length} Zielen</span>` : ''}
+        ${isPol() ? polBadgesHTML(g.politik) : g.category ? `<span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span>` : ''}
+        ${!isPol() && filter.competences.length ? `<span class="badge is-hit">${icon('check')}${hits} von ${filter.competences.length} Zielen</span>` : ''}
         ${ideal ? '<span class="badge is-hit">ideale Gruppengröße</span>' : ''}
       </div>
     </div>
@@ -127,7 +146,33 @@ const stepper = (key, label, value, unit, min, max) => `<div class="stepper" rol
   </div>
 </div>`;
 
+/** Filter der politischen Perspektive für Gäste. */
+function polControlsHTML() {
+  const fit = games.filter(polSuitable);
+  const has = (key, id) => fit.some((g) => (key === 'eignung' || key === 'kontrovers' ? g.politik[key] === id : (g.politik[key] || []).includes(id)));
+  const block = (key, label, ic, list, long = false) => {
+    const items = list.filter((x) => has(key, x.id));
+    return items.length ? `<div class="finder-block"><p class="finder-label">${ic} ${esc(label)}</p>
+      <div class="chips wrap" role="group" aria-label="${esc(label)}">${items.map((x) => `<button type="button" class="chip" data-t="pol" data-kind="${key}" data-id="${esc(x.id)}" aria-pressed="${polFilter[key].includes(x.id)}">${esc(long ? x.long : x.label)}</button>`).join('')}</div></div>` : '';
+  };
+  return `
+    ${block('eignung', 'Eignung', icon('check'), EIGNUNG.filter((e) => e.id !== 'nicht'))}
+    ${block('dimensionen', 'Dimension', SCALE_ICON, DIMENSIONEN, true)}
+    ${block('themen', 'Thema', icon('compass'), THEMEN)}
+    ${block('kontrovers', 'Kontroverspotenzial', icon('bell'), KONTROVERS)}
+    ${block('settings', 'Setting', icon('clock'), POL_SETTINGS)}
+    <div class="finder-row">
+      ${stepper('players', 'Gruppengröße', filter.players, '', 1, 30)}
+      ${stepper('age', 'Jüngste Person', filter.age, ' J.', 2, 99)}
+    </div>
+    <div class="finder-block">
+      <p class="finder-label">${icon('send')} Verfügbarkeit</p>
+      <div class="chips"><button type="button" class="chip" data-t="frei" aria-pressed="${filter.frei}">Nur freie Spiele</button></div>
+    </div>`;
+}
+
 function controlsHTML() {
+  if (isPol()) return polControlsHTML();
   const used = (key) => new Set(games.flatMap((g) => (key === 'category' ? [g.category] : g[key] || [])));
   const cats = used('category');
   const comps = used('competences');
@@ -168,10 +213,11 @@ function controlsHTML() {
 }
 
 function resultsHTML() {
-  const list = filterGames(games, filter).filter((r) => !filter.frei || r.game.status === 'frei');
-  const active = filterActive(filter) || filter.frei;
+  const list = results();
+  const active = filterActive(filter) || filter.frei || (isPol() && polFilterCount(polFilter) > 0);
+  const total = isPol() ? games.filter(polSuitable).length : games.length;
   const head = `<div class="results-head">
-    <h2>${active ? esc(plural(list.length, 'passendes Spiel', 'passende Spiele')) : esc(plural(games.length, 'Spiel', 'Spiele'))}</h2>
+    <h2>${active ? esc(plural(list.length, 'passendes Spiel', 'passende Spiele')) : esc(plural(total, 'Spiel', 'Spiele'))}</h2>
     ${active ? `<button type="button" class="btn btn-quiet btn-small" data-reset>${icon('x')}<span>Filter zurücksetzen</span></button>` : ''}
   </div>`;
   if (!list.length) {
@@ -202,16 +248,34 @@ function privacyHTML() {
   return `<section class="guest-privacy" aria-label="Datenschutz"><p class="guest-privacy-title">${icon('info')} Datenschutz: Was passiert, wenn du diese Seite öffnest?</p><ul>${points.map((x) => `<li>${x}</li>`).join('')}</ul></section>`;
 }
 
+/** Einheiten der politischen Bildung (nur in dieser Perspektive). */
+function unitsHTML() {
+  const units = kartei.units || [];
+  if (!units.length) return '';
+  return `<section class="guest-units" aria-label="Einheiten"><h2>Einheiten</h2>
+    <p class="small muted">Fertige Abläufe mit mehreren Spielen, Zeitplan und Debriefing.</p>
+    <div class="unit-list">${units.map((u, n) => `<button type="button" class="unit-card" data-unit="${n}">
+      <h3>${esc(u.title)}</h3><p class="small muted">${esc(unitMeta(u))}</p>
+      <div class="game-badges">${(u.dimensionen || []).map((d) => `<span class="badge b-pol-dim">${esc(dimLabel(d))}</span>`).join('')}${(u.themen || []).map((t) => `<span class="badge">${esc(themaLabel(t))}</span>`).join('')}</div>
+    </button>`).join('')}</div></section>`;
+}
+
 function render() {
   const frei = games.filter((g) => g.status === 'frei').length;
+  applyPerspectiveClass(isPol());
+  const shown = isPol() ? games.filter(polSuitable) : games;
   $view.innerHTML = `
+    ${hasPol() ? perspectiveSwitchHTML(isPol() ? 'pol' : 'paed', { attr: 'data-persp' }) : ''}
     <header class="page-head guest-head">
       <div class="page-head-text">
-        <p class="eyebrow">${icon('compass')} Spielekompass · Verleih</p>
+        <p class="eyebrow">${isPol() ? `${SCALE_ICON} Spielekompass · Politische Bildung` : `${icon('compass')} Spielekompass · Verleih`}</p>
         <h1>${esc(kartei.titel || 'Spiele ausleihen')}</h1>
-        <p class="page-intro">${esc(plural(games.length, 'Spiel', 'Spiele'))}, davon ${esc(String(frei))} frei. Tippe ein Spiel an, um alles darüber zu lesen. Mit „Merken“ legst du Spiele in den Ausleihkorb und fragst sie dann gesammelt an.</p>
+        <p class="page-intro">${isPol()
+          ? `${esc(plural(shown.length, 'Spiel eignet', 'Spiele eignen'))} sich für politische Bildung, mit Debriefing-Fragen für danach. Die übrigen findest du unter „Pädagogisch“.`
+          : `${esc(plural(games.length, 'Spiel', 'Spiele'))}, davon ${esc(String(frei))} frei. Tippe ein Spiel an, um alles darüber zu lesen. Mit „Merken“ legst du Spiele in den Ausleihkorb und fragst sie dann gesammelt an.`}</p>
       </div>
     </header>
+    ${isPol() ? unitsHTML() : ''}
     <section class="panel finder guest-finder ${folded ? 'is-folded' : ''}" aria-label="Passende Spiele finden">
       <label class="search">${icon('search')}<input type="search" placeholder="Titel, Thema oder Begriff" value="${esc(filter.query)}" data-search aria-label="Spiele durchsuchen"></label>
       <button type="button" class="finder-toggle guest-fold" data-fold aria-expanded="${!folded}" aria-controls="guest-filter">
@@ -237,7 +301,7 @@ const refresh = () => {
 
 // ---------------------------------------------------------------- Detail und Anfrage
 /** Spiele in der Reihenfolge der aktuellen Liste (Filter und Suche), zum Blättern in der Detailansicht. */
-const visibleGames = () => filterGames(games, filter).filter((r) => !filter.frei || r.game.status === 'frei').map((r) => r.game);
+const visibleGames = () => results().map((r) => r.game);
 
 const fact = (ic, label, value) => (value ? `<div class="game-fact">${icon(ic)}<span class="small muted">${esc(label)}</span><strong>${esc(value)}</strong></div>` : '');
 const badges = (list, label, cls = '') => list.map((x) => `<span class="badge ${cls}">${esc(label ? label(x) : x)}</span>`).join('');
@@ -263,8 +327,7 @@ function detailHTML(g) {
       ${g.weight ? fact('compass', 'Komplexität', `${String(g.weight).replace('.', ',')} von 5`) : ''}
     </div>
     ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
-    ${einsatzHTML(g, { guest: true })}
-    ${variantsHTML(g)}
+    ${cardWrapHTML(g, isPol() ? 'pol' : 'paed', einsatzHTML(g, { guest: true }) + variantsHTML(g), politikHTML(g, { guest: true }) + interventionsHTML(g), { guest: true })}
     ${barriersHTML(g)}
     ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
       <div class="game-badges">${badges(g.mechanics || [], mechanicLabel)}${badges(g.tags || [], null, 'badge-tag')}</div>
@@ -292,6 +355,7 @@ function openGame(start) {
   const dlg = openDialog({ title: start.title, subtitle: '', className: 'sheet-guest-game', bodyHTML: '' });
   const inner = dlg.querySelector('.sheet-inner');
   bindVariants(dlg);
+  bindCardTabs(dlg);
   inner.insertAdjacentHTML('beforeend', `<footer class="sheet-foot">
     ${order.length > 1 ? `<nav class="game-pager" aria-label="Durch die Spiele blättern">
       <button type="button" class="btn btn-icon btn-ghost" data-pager="prev" aria-label="Vorheriges Spiel">${icon('chevron-left')}</button>
@@ -344,6 +408,35 @@ function openGame(start) {
     if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
     show(pos + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
   }, { passive: true });
+}
+
+/** Eine Einheit ansehen: Ablauf mit Zeiten und Spielen; alle Spiele auf einmal in den Ausleihkorb legen. */
+function openUnit(u) {
+  const times = stepTimes(u.schritte);
+  const inUnit = [...new Set(u.schritte.map((x) => x.gameId).filter(Boolean))].map((id) => games.find((g) => g.id === id)).filter(Boolean);
+  const dlg = openDialog({
+    title: u.title, subtitle: unitMeta(u), className: 'sheet-guest-game',
+    bodyHTML: `${u.lernziel ? `<section class="panel"><p class="einsatz-label">Lernziel</p><p>${esc(u.lernziel)}</p></section>` : ''}
+      <section class="panel"><h2>Ablauf</h2><ol class="unit-flow">${u.schritte.map((x, n) => {
+        const g = games.find((y) => y.id === x.gameId);
+        return `<li class="${g ? 'is-game' : ''}"><span class="unit-time">${times[n].from}–${times[n].to} Min.</span><h3>${esc(x.titel)}</h3>
+          ${g ? `<button type="button" class="unit-game" data-open-game="${esc(g.id)}">${coverOf(g, 'cover-mini')}<span><strong>${esc(g.title)}</strong>${x.intervention ? `<span class="small muted">Regel-Intervention: ${esc(x.intervention)}</span>` : ''}</span></button>` : ''}
+          ${x.text ? `<p>${esc(x.text)}</p>` : ''}</li>`;
+      }).join('')}</ol></section>`,
+  });
+  dlg.querySelector('.sheet-inner').insertAdjacentHTML('beforeend', `<footer class="sheet-foot"><span class="spacer"></span>
+    ${inUnit.length ? `<button type="button" class="btn btn-primary" data-unit-korb>${icon('plus')}<span>${inUnit.length > 1 ? `Alle ${inUnit.length} Spiele merken` : 'Spiel merken'}</span></button>` : ''}</footer>`);
+  dlg.addEventListener('click', (e) => {
+    const og = e.target.closest('[data-open-game]');
+    if (og) { const g = games.find((x) => x.id === og.dataset.openGame); if (g) { dlg.close(); openGame(g); } }
+    if (e.target.closest('[data-unit-korb]')) {
+      korb = [...new Set([...korb, ...inUnit.map((g) => g.id)])];
+      saveKorb();
+      syncKorb();
+      toast(`${plural(inUnit.length, 'Spiel', 'Spiele')} im Ausleihkorb`);
+      dlg.close();
+    }
+  });
 }
 
 /** Ausleihkorb: Auswahl prüfen, einzelne Spiele herausnehmen, dann gesammelt anfragen. */
@@ -468,6 +561,16 @@ $view.addEventListener('input', (e) => {
   if (e.target.matches('[data-search]')) { filter.query = e.target.value; $view.querySelector('[data-results]').innerHTML = resultsHTML(); }
 });
 $view.addEventListener('click', (e) => {
+  const ps = e.target.closest('[data-persp]');
+  if (ps) {
+    pol = ps.dataset.persp === 'pol';
+    try { localStorage.setItem(PERSP_KEY, pol ? 'pol' : 'paed'); } catch { /* privater Modus */ }
+    render();
+    syncKorb();
+    return;
+  }
+  const un = e.target.closest('[data-unit]');
+  if (un) { const u = kartei.units[Number(un.dataset.unit)]; if (u) openUnit(u); return; }
   const kb = e.target.closest('[data-korb]');
   if (kb) { toggleKorb(kb.dataset.korb); return; }
   if (e.target.closest('[data-korb-open]')) { openKorb(); return; }
@@ -486,6 +589,7 @@ $view.addEventListener('click', (e) => {
   if (open) { const g = games.find((x) => x.id === open.dataset.open); if (g) openGame(g); return; }
   if (e.target.closest('[data-reset]')) {
     filter = { ...emptyFilter(), frei: false };
+    polFilter = emptyPolFilter();
     $view.querySelector('[data-search]').value = '';
     refresh();
     return;
@@ -504,7 +608,11 @@ $view.addEventListener('click', (e) => {
   const t = e.target.closest('[data-t]');
   if (!t) return;
   const kind = t.dataset.t;
-  if (kind === 'frei') filter.frei = !filter.frei;
+  if (kind === 'pol') {
+    const list = polFilter[t.dataset.kind];
+    const id = t.dataset.id;
+    polFilter[t.dataset.kind] = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  } else if (kind === 'frei') filter.frei = !filter.frei;
   else if (kind === 'time') filter.time = t.dataset.id ? Number(t.dataset.id) : null;
   else {
     const id = t.dataset.id;

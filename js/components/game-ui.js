@@ -13,6 +13,7 @@ import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
   imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH, einsatzPrompt, needsEinsatz, EINSATZ_BATCH,
 } from './game-data.js';
+import { isPolitikAnswer, parsePolitik, politikPrompt, needsPolitik, POL_BATCH, isUnitAnswer, readUnit } from './politik-data.js';
 import { hasApiKey, recognizeGame, recognizeShelf, recognizeImages, recognizeEinsatz } from './game-ai.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
 
@@ -640,6 +641,16 @@ function downloadBlob(blob, name) {
 
 /** Wendet eine eingefügte Antwort an. Liefert die Anzahl aktualisierter Spiele. */
 export async function applyRecognition(store, answer, ids, options = {}) {
+  // Politische Einordnung: nur das Feld „politik“, selbst angepasste Karten bleiben.
+  if (isPolitikAnswer(answer)) {
+    const changes = parsePolitik(answer, ids);
+    if (options.info) options.info.truncated = !!changes.truncated;
+    for (const { id, patch } of changes) {
+      const g = store.get('games', id);
+      if (g && !g.politik?.edited) await store.update('games', id, patch);
+    }
+    return changes.filter(({ id }) => store.get('games', id)).length;
+  }
   const changes = parseRecognition(answer, ids, options);
   if (options.info) options.info.truncated = !!changes.truncated;
   const done = [];
@@ -708,6 +719,7 @@ export async function applyFromClipboard(store) {
   }
   // Antwort auf ein Regalfoto (z. B. nach dem Wechsel zur Claude-App und zurück, Dialog schon zu)
   if (isShelfAnswer(raw)) return { shelf: await applyShelf(store, raw) };
+  if (isUnitAnswer(raw)) return { unit: await addUnitFromAnswer(store, raw) };
   const ids = store.list('games').map((g) => g.id);
   const n = await applyRecognition(store, raw, ids, { strict: true });
   return n;
@@ -1148,6 +1160,25 @@ export const openEinsatzBatchDialog = (store, ids = null) => openTextBatchDialog
   doneText: (n, left) => `Einsatzkarte für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} ohne` : ''}`,
 });
 
+/**
+ * Sammel-Auftrag „Für politische Bildung prüfen“: Eignung (gut, bedingt, nicht) und politische Einsatzkarte.
+ * ids = nur diese Spiele (z. B. aus der Detailansicht); dann auch neu prüfen, wenn schon eine Einordnung da ist.
+ */
+export const openPolitikBatchDialog = (store, ids = null) => openTextBatchDialog(store, {
+  need: needsPolitik, size: ids ? ids.length : POL_BATCH, prompt: politikPrompt,
+  ...(ids ? { prefer: ids, only: true } : {}),
+  title: ids?.length === 1 ? 'Für politische Bildung prüfen' : 'Für politische Bildung prüfen', againLabel: 'Für politische Bildung prüfen', applyLabel: 'Einordnung übernehmen',
+  intro: 'Claude prüft ehrlich, ob ein Spiel eine gesellschaftliche Frage wirklich erfahrbar macht: gut, bedingt oder nicht geeignet, mit Begründung. Nur geeignete Spiele bekommen eine politische Einsatzkarte mit Debriefing (Erleben, Analysieren, Übertragen, Urteilen), Kontroversen und Regel-Interventionen. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten.',
+  noneText: 'Alle Spiele sind schon für die politische Bildung geprüft.',
+  doneText: (n, left) => `${plural(n, 'Spiel', 'Spiele')} eingeordnet${left ? ` – noch ${left} offen` : ''}`,
+});
+
+/** Einheit aus einer Antwort von Claude anlegen. Liefert die neue Einheit. */
+export async function addUnitFromAnswer(store, raw) {
+  const unit = readUnit(raw, store.list('games').map((g) => g.id));
+  return store.create('units', unit);
+}
+
 // ================================================================= Kartei sichern
 export const KARTEI_APP = 'leeway-spielekompass';
 // Frühere Formate, die sich ebenfalls einspielen lassen (Umzug aus dem LEEWAY Workspace)
@@ -1165,7 +1196,7 @@ export async function exportKartei(store) {
   // Personen, Protokoll und Spieleabende reisen mit, damit eine Kartei-Datei die ganze Sammlung sichert.
   const json = JSON.stringify({
     app: KARTEI_APP, format: 1, exportedAt: new Date().toISOString(), games, images,
-    people: store.list('people'), plays: store.list('plays'), evenings: store.list('evenings'),
+    people: store.list('people'), plays: store.list('plays'), evenings: store.list('evenings'), units: store.list('units'),
   });
   downloadBlob(new Blob([json], { type: 'application/json' }), `spielekompass-${todayISO()}.json`);
   await store.setSettings({ lastExportAt: new Date().toISOString() }).catch(() => {});
@@ -1182,6 +1213,7 @@ export async function importKartei(store, file) {
   const raw = await file.text();
   // Antwort-Datei von Claude (z. B. Einsatzkarten für die ganze Kartei): wie „Antwort übernehmen“, nur über die Kennung.
   if (looksLikeAnswer(raw) && !/"app"\s*:\s*"leeway-/.test(raw.slice(0, 200))) {
+    if (isUnitAnswer(raw)) { await addUnitFromAnswer(store, raw); return 1; }
     const ids = store.list('games').map((g) => g.id);
     return applyRecognition(store, raw, ids, { strict: true });
   }
@@ -1205,7 +1237,7 @@ export async function importKartei(store, file) {
   const ids = new Set(take.map((g) => g.id));
   await store.replaceWhere('games', (g) => ids.has(g.id), take);
   // Personen, Protokoll und Spieleabende (ab Version 1.5): gleiche Einträge werden durch die neuere Fassung ersetzt.
-  for (const col of ['people', 'plays', 'evenings']) {
+  for (const col of ['people', 'plays', 'evenings', 'units']) {
     const list = Array.isArray(data[col]) ? data[col].filter((r) => r && typeof r.id === 'string' && r.id) : [];
     if (!list.length) continue;
     const have = new Map(store.list(col).map((r) => [r.id, r]));

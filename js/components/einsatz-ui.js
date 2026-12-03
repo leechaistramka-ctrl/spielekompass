@@ -94,7 +94,7 @@ const folds = new Map(); // Spiel-Kennung → { data-einsatz: true/false, … }
 export function keepFolds(root, id) {
   const state = folds.get(id) || {};
   folds.set(id, state);
-  for (const key of ['data-einsatz', 'data-variants', 'data-barriers']) {
+  for (const key of ['data-einsatz', 'data-variants', 'data-barriers', 'data-politik', 'data-interventions']) {
     const d = root.querySelector(`details[${key}]`);
     if (!d) continue;
     if (key in state) d.open = state[key];

@@ -19,15 +19,19 @@ let current = { mod: null, root: null, key: '' };
 
 const $ = (sel) => document.querySelector(sel);
 
-const inNav = (m) => !m.hidden;
+// Perspektive: „Abend“ gehört zur pädagogischen Sicht, „Einheiten“ zur politischen Bildung.
+const persp = () => (store.settings.perspektive === 'pol' ? 'pol' : 'paed');
+const inNav = (m) => !m.hidden && (!m.perspective || m.perspective === persp());
 // Untere Leiste auf dem iPhone: Sammlung und Spielen; Einstellungen liegen unter „Mehr“.
-const isPrimary = (m) => !m.hidden && m.group !== 'system';
+const isPrimary = (m) => inNav(m) && m.group !== 'system';
 
 function applyTheme() {
   const pref = store.settings.theme;
   const dark = pref === 'dark' || (pref !== 'light' && !matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#193126' : '#F1E9D8');
+  // Farben der Perspektive (Tiefblau für „Politische Bildung“)
+  document.documentElement.classList.toggle('persp-pol', persp() === 'pol');
 }
 
 const navItem = (m, active) => `

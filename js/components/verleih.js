@@ -20,6 +20,7 @@ import { todayISO } from '../core/utils.js';
 import { DEFAULT_REMIND, daysSince, addLoanLog } from './play-data.js';
 import { hasBggToken, fetchBggImages } from './game-bgg.js';
 import { VARIANTS, BARRIERS, BARRIER_LEVELS } from './game-data.js';
+import { politikRow, politikFromRow, unitRow, unitFromRow } from './politik-data.js';
 
 const CONF_KEY = 'leeway-spielekompass-verleih';
 export const LINK_VERSION = 1;
@@ -143,6 +144,8 @@ export function detailRow(g) {
     [...new Set((g.sources || []).map(httpsUrl).filter((u) => u && u !== g.bggUrl))].slice(0, 6),
     // Ab 1.16.0: Einsatzkarte, Varianten und Barrierefreiheit (ohne Schachtelinhalt, Notizen und Rückmeldungen).
     einsatzRow(g.einsatz),
+    // Ab 1.17.0: Einordnung und politische Einsatzkarte (Perspektive „Politische Bildung“).
+    politikRow(g.politik),
   ];
 }
 
@@ -180,7 +183,7 @@ export function einsatzFromRow(o) {
 
 export function rowToGame(r) {
   const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
-    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources, einsatz] = r;
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources, einsatz, politik] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
@@ -197,6 +200,7 @@ export function rowToGame(r) {
     realMinutes: Number(realMinutes) > 0 ? Number(realMinutes) : null, explainMinutes: Number(explainMinutes) > 0 ? Number(explainMinutes) : null,
     sources: Array.isArray(sources) ? sources.map(httpsUrl).filter(Boolean).slice(0, 6) : [],
     einsatz: einsatzFromRow(einsatz),
+    politik: politikFromRow(politik),
   };
 }
 
@@ -223,6 +227,11 @@ export async function fillShareImages(store, onProgress) {
 export function shareData(store, { titel = '', kontakt = '', kurz = false } = {}) {
   const games = shareableGames(store).sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
   const data = { v: LINK_VERSION, t: String(titel).trim().slice(0, 60), k: String(kontakt).trim().slice(0, 100), d: todayISO(), g: games.map((g) => snapshotRow(g, { full: !kurz })) };
+  // Ab 1.17.0: Einheiten der politischen Bildung (nur mit Spielen aus dem Link, ohne Notizen). Nicht im langen Link ohne Details.
+  const shared = new Set(games.map((g) => g.id));
+  const units = kurz ? [] : store.list('units').filter((u) => (u.schritte || []).some((x) => shared.has(x.gameId)))
+    .map((u) => unitRow({ ...u, schritte: (u.schritte || []).map((x) => (shared.has(x.gameId) ? x : { ...x, gameId: '' })) }, shortId));
+  if (units.length) data.u = units;
   return { data, count: games.length, images: games.filter((g) => imagePath(g)).length };
 }
 
@@ -236,7 +245,10 @@ export async function buildShareLink(store, opts = {}) {
 /** Entpackte Momentaufnahme → Kartei für die Gast-Seite. */
 export function karteiFromData(data) {
   if (!data || !Array.isArray(data.g)) throw new Error('Dieser Link enthält keine Kartei.');
-  return { titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title) };
+  return {
+    titel: String(data.t || ''), kontakt: String(data.k || ''), stand: String(data.d || ''), games: data.g.map(rowToGame).filter((g) => g.title),
+    units: Array.isArray(data.u) ? data.u.map(unitFromRow).filter(Boolean) : [],
+  };
 }
 
 /** Liest die Momentaufnahme aus dem „#“-Teil der Gast-Seite. */

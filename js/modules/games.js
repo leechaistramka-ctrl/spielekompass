@@ -12,10 +12,17 @@ import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
   enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openEinsatzBatchDialog, addShelfPhotos, shelfSummary, fetchShelfCovers,
+  openPolitikBatchDialog,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, keepFolds, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
+import {
+  DIMENSIONEN, THEMEN, MODI, KONTROVERS, SETTINGS as POL_SETTINGS, EIGNUNG, emptyPolFilter, polFilterCount, filterPol, polChecked, polSuitable, needsPolitik, POL_BATCH,
+} from '../components/politik-data.js';
+import {
+  perspectiveSwitchHTML, polBadgesHTML, politikHTML, interventionsHTML, cardWrapHTML, bindCardTabs, printPolitik, openPolitikForm, SCALE_ICON,
+} from '../components/politik-ui.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, openReturnDialog, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
 import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath, imageUrl } from '../components/verleih.js';
@@ -42,7 +49,16 @@ async function recognize(store, games) {
 
 // Filter bleibt erhalten, solange die App geöffnet ist.
 let filter = emptyFilter();
+let polFilter = emptyPolFilter();
 let showAllMechanics = false;
+// Perspektive „Politische Bildung“: gespeichert in den Einstellungen der Kartei (gilt für Liste und Spiel).
+let polMode = false;
+/** In der politischen Perspektive zählen nur Gruppengröße, Alter, Zeit und Suche aus dem allgemeinen Filter. */
+const baseFilter = () => (polMode ? { ...emptyFilter(), players: filter.players, age: filter.age, time: filter.time, query: filter.query } : filter);
+const anyFilter = () => filterActive(baseFilter()) || (polMode && polFilterCount(polFilter) > 0);
+const countFilter = () => filterCount(baseFilter()) + (polMode ? polFilterCount(polFilter) : 0);
+/** Ergebnis der Kartei in der aktuellen Perspektive: [{ game, hits, ideal, tight }]. */
+const filtered = (games) => (polMode ? filterPol(filterGames(games, baseFilter()), polFilter) : filterGames(games, filter));
 
 // Filterbereich ein- oder ausgeklappt: merkt sich das Gerät (reine Bequemlichkeit, keine Daten).
 const SORT_KEY = 'leeway-spielekompass-sortierung';
@@ -51,7 +67,7 @@ const setSort = (v) => { try { localStorage.setItem(SORT_KEY, v); } catch { /* n
 /** Reihenfolge wie in der Kartei (Filter und Sortierung); zum Blättern in der Detailansicht. */
 // Auswertung des Spielprotokolls (für Kacheln und Sortierung), bei jedem Zeichnen neu berechnet.
 let stats = new Map();
-const orderedGames = (games) => sortResults(filterGames(games, filter), getSort(), stats).map((r) => r.game);
+const orderedGames = (games) => sortResults(filtered(games), getSort(), stats).map((r) => r.game);
 const FOLD_KEY = 'leeway-spielekompass-filter-zu';
 const isFolded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
 const setFolded = (v) => { try { if (v) localStorage.setItem(FOLD_KEY, '1'); else localStorage.removeItem(FOLD_KEY); } catch { /* privater Modus */ } };
@@ -85,7 +101,7 @@ const chip = (kind, id, label, on, n = null) =>
 
 /** Knopf „Alle Filter zurücksetzen“: immer an derselben Stelle, ohne gesetzte Filter ausgegraut. */
 const resetAllHTML = () => {
-  const n = filterCount(filter);
+  const n = countFilter();
   return `<button type="button" class="btn ${n ? 'btn-primary' : 'btn-ghost'} finder-reset" data-g="reset" ${n ? '' : 'disabled'}>
     ${icon('x')}<span>Alle Filter zurücksetzen${n ? ` (${n})` : ''}</span></button>`;
 };
@@ -160,6 +176,71 @@ function controlsHTML(games) {
     </div>`;
 }
 
+/** Filter der Perspektive „Politische Bildung“ (Gruppengröße, Alter und Zeit gelten weiter). */
+function polControlsHTML(games) {
+  const fit = games.filter(polSuitable);
+  const n = (key, id) => fit.filter((g) => (key === 'eignung' || key === 'kontrovers' ? g.politik[key] === id : (g.politik[key] || []).includes(id))).length;
+  const block = (key, label, ic, list, long = false) => {
+    const items = list.filter((x) => n(key, x.id) || polFilter[key].includes(x.id));
+    if (!items.length) return '';
+    return `<div class="finder-block">
+      <p class="finder-label">${ic} ${esc(label)}</p>
+      <div class="chips wrap" role="group" aria-label="${esc(label)}">
+        ${items.map((x) => `<button type="button" class="chip" data-g="poltoggle" data-kind="${key}" data-id="${esc(x.id)}" aria-pressed="${polFilter[key].includes(x.id)}">${esc(long ? x.long || x.label : x.label)}<span class="chip-n">${n(key, x.id)}</span></button>`).join('')}
+      </div>
+    </div>`;
+  };
+  return `
+    ${block('eignung', 'Eignung', icon('check'), EIGNUNG.filter((e) => e.id !== 'nicht'))}
+    ${block('dimensionen', 'Dimension', SCALE_ICON, DIMENSIONEN, true)}
+    ${block('themen', 'Thema', icon('compass'), THEMEN)}
+    ${block('modi', 'Erfahrungsmodus', icon('users'), MODI)}
+    ${block('kontrovers', 'Kontroverspotenzial', icon('bell'), KONTROVERS)}
+    ${block('settings', 'Setting', icon('clock'), POL_SETTINGS)}
+    <div class="finder-row">
+      ${stepper('players', 'Gruppengröße', filter.players, '', 1, 30)}
+      ${stepper('age', 'Jüngste Person', filter.age, ' J.', 2, 99)}
+    </div>
+    <div class="finder-block">
+      <p class="finder-label">${icon('clock')} Verfügbare Zeit</p>
+      <div class="chips" role="group" aria-label="Verfügbare Zeit">
+        <button type="button" class="chip" data-g="time" data-time="" aria-pressed="${filter.time == null}">egal</button>
+        ${TIME_STEPS.map((t) => `<button type="button" class="chip" data-g="time" data-time="${t}" aria-pressed="${filter.time === t}">${esc(timeLabel(t))}</button>`).join('')}
+      </div>
+    </div>`;
+}
+
+/** Überblick in der politischen Perspektive: wie viele Spiele geprüft und geeignet sind, und was noch offen ist. */
+function polCheckHTML(games) {
+  const real = games.filter((g) => !g.sample);
+  const list = real.length ? real : games;
+  const count = (e) => list.filter((g) => g.politik?.eignung === e).length;
+  const gut = count('gut');
+  const bed = count('bedingt');
+  const nicht = count('nicht');
+  const open = list.filter(needsPolitik).length;
+  const checked = gut + bed + nicht;
+  const bar = checked ? `<div class="pol-meter" aria-hidden="true"><i style="flex:${gut};background:var(--pol)"></i><i style="flex:${bed};background:var(--pol-mid)"></i><i style="flex:${nicht};background:var(--pol-off)"></i>${open ? `<i style="flex:${open};background:transparent"></i>` : ''}</div>
+      <div class="pol-legend"><span style="--c:var(--pol)">${gut} gut geeignet</span><span style="--c:var(--pol-mid)">${bed} bedingt</span><span style="--c:var(--pol-off)">${nicht} nicht geeignet</span></div>` : '';
+  return `<section class="pol-check" aria-label="Prüfung für politische Bildung" data-pol-check>
+    <h3>${checked ? `Claude hat ${esc(plural(checked, 'Spiel', 'Spiele'))} geprüft` : 'Noch kein Spiel geprüft'}</h3>
+    <p>Nicht jedes Spiel taugt für politische Bildung. ${nicht ? `Die ${nicht === 1 ? 'eine nicht geeignete' : `${nicht} nicht geeigneten`} ${nicht === 1 ? 'ist' : 'sind'} in dieser Perspektive ausgeblendet. ` : ''}In „Pädagogisch“ sind alle Spiele wie gewohnt da.</p>
+    ${bar}
+    ${open ? `<div class="btn-row"><button type="button" class="btn ${checked ? 'btn-ghost' : 'btn-primary'}" data-g="politik-batch">${SCALE_ICON}<span>${esc(plural(open, 'Spiel', 'Spiele'))} prüfen lassen</span></button>
+      <span class="small muted">Ein Text-Auftrag an deine Claude-App für bis zu ${POL_BATCH} Spiele auf einmal, ohne Zusatzkosten.</span></div>` : ''}
+  </section>`;
+}
+
+/** Unter der Liste: ausgeblendete Spiele mit Begründung (nicht geeignet) bzw. noch nicht geprüft. */
+function polHiddenHTML(games) {
+  const nicht = games.filter((g) => g.politik?.eignung === 'nicht').sort((a, b) => String(a.title).localeCompare(String(b.title), 'de'));
+  if (!nicht.length) return '';
+  return `<details class="pol-hidden" data-pol-hidden>
+    <summary><strong>${esc(plural(nicht.length, 'Spiel', 'Spiele'))} ausgeblendet</strong><span class="small muted">${esc(nicht.slice(0, 8).map((g) => g.title).join(', '))}${nicht.length > 8 ? ' …' : ''}</span><span class="pol-hidden-more">${icon('chevron-down')}Begründungen ansehen</span></summary>
+    <ul>${nicht.map((g) => `<li><a href="${href('games/' + encodeURIComponent(g.id))}"><strong>${esc(g.title)}</strong></a> <span class="small muted">${esc(g.politik.begruendung || '')}</span></li>`).join('')}</ul>
+  </details>`;
+}
+
 function statusBadge(g) {
   const st = status(g);
   if (st === 'running') return `<span class="badge badge-busy"><span class="spinner" aria-hidden="true"></span>wird erkannt …</span>`;
@@ -178,14 +259,15 @@ function cardHTML({ game: g, hits, ideal, tight }) {
       <h3 class="game-title">${esc(g.title)}</h3>
       ${facts.length ? `<p class="game-facts">${facts.map(esc).join(' · ')}</p>` : ''}
       <div class="game-badges">
-        ${g.category ? `<span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span>` : ''}
+        ${polMode ? polBadgesHTML(g.politik) : ''}
+        ${polMode ? '' : g.category ? `<span class="badge cat-${esc(g.category)}">${esc(categoryLabel(g.category))}</span>` : ''}
         ${(g.expansions || []).some((x) => x.owned) ? `<span class="badge badge-tag">+ ${esc(plural((g.expansions || []).filter((x) => x.owned).length, 'Erweiterung', 'Erweiterungen'))}</span>` : ''}
         ${(g.labels || []).map((l) => `<span class="badge badge-label label-${esc(l)}">${l === 'favorit' ? icon('star') : ''}${esc(labelLabel(l))}</span>`).join('')}
         ${g.check ? `<span class="badge due-warn">${icon('info')}bitte prüfen</span>` : ''}
         ${g.loan ? `<span class="badge badge-loan">${icon('send')}bei ${esc(g.loan.name)}</span>` : ''}
         ${stats.get(g.id) ? `<span class="badge badge-played">${stats.get(g.id).count}× · zuletzt ${esc(shortDate(stats.get(g.id).last))}</span>` : ''}
         ${statusBadge(g)}
-        ${filter.competences.length ? `<span class="badge is-hit">${icon('check')}${hits} von ${filter.competences.length} Zielen</span>` : ''}
+        ${!polMode && filter.competences.length ? `<span class="badge is-hit">${icon('check')}${hits} von ${filter.competences.length} Zielen</span>` : ''}
         ${ideal ? '<span class="badge is-hit">ideale Gruppengröße</span>' : ''}
         ${tight ? '<span class="badge due-warn">kann länger dauern</span>' : ''}
       </div>
@@ -202,21 +284,28 @@ function resultsHTML(games) {
     });
   }
   const sort = getSort();
-  const list = sortResults(filterGames(games, filter), sort, stats);
+  const list = sortResults(filtered(games), sort, stats);
+  const total = polMode ? games.filter(polSuitable).length : games.length;
   const head = `<div class="results-head">
-    <h2>${filterActive(filter) ? esc(plural(list.length, 'passendes Spiel', 'passende Spiele')) : esc(plural(games.length, 'Spiel', 'Spiele'))}</h2>
-    ${filterActive(filter) ? `<button type="button" class="btn btn-quiet btn-small" data-g="reset">${icon('x')}<span>Filter zurücksetzen</span></button>` : ''}
+    <h2>${anyFilter() ? esc(plural(list.length, 'passendes Spiel', 'passende Spiele')) : esc(plural(total, 'Spiel', 'Spiele'))}</h2>
+    ${anyFilter() ? `<button type="button" class="btn btn-quiet btn-small" data-g="reset">${icon('x')}<span>Filter zurücksetzen</span></button>` : ''}
     <label class="sort-pick"><span class="small muted">Sortieren</span>
       <span class="select-wrap"><select data-g="sort" aria-label="Spiele sortieren">${SORTS.map((x) => `<option value="${x.id}" ${x.id === sort ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></span>
     </label>
   </div>`;
+  if (polMode && !total) {
+    return head + emptyStateHTML({
+      iconName: 'compass', title: 'Noch keine Spiele für politische Bildung',
+      text: 'Lass Claude deine Spiele prüfen. Nur Spiele, die eine gesellschaftliche Frage wirklich erfahrbar machen, erscheinen hier, mit politischer Einsatzkarte und Debriefing.',
+    }) + polHiddenHTML(games);
+  }
   if (!list.length) {
     return head + emptyStateHTML({
-      iconName: 'search', title: 'Kein Spiel passt zu allen Wünschen', text: 'Lockere einen Filter, z. B. die Zeit oder eine Mechanik.',
+      iconName: 'search', title: 'Kein Spiel passt zu allen Wünschen', text: polMode ? 'Lockere einen Filter, z. B. das Thema oder die Zeit.' : 'Lockere einen Filter, z. B. die Zeit oder eine Mechanik.',
       actionsHTML: `<button type="button" class="btn btn-primary" data-g="reset">${icon('x')}<span>Alle Filter zurücksetzen</span></button>`,
-    });
+    }) + (polMode ? polHiddenHTML(games) : '');
   }
-  return `${head}<div class="game-grid">${list.map(cardHTML).join('')}</div>`;
+  return `${head}<div class="game-grid">${list.map(cardHTML).join('')}</div>${polMode ? polHiddenHTML(games) : ''}`;
 }
 
 /** Erinnerungen an verliehene Spiele, deren Frist abgelaufen ist. */
@@ -509,20 +598,37 @@ const apiPanelHTML = (store) => `<section class="panel api-panel">
 </section>`;
 
 // ================================================================= Liste
+/** Leisten über dem Filter: in „Pädagogisch“ Verleih und offene Aufgaben, in „Politische Bildung“ der Prüfstand. */
+const barsHTML = (games) => (polMode ? loanBarHTML(games) + (games.length ? polCheckHTML(games) : '') : loanBarHTML(games) + openBarHTML(games));
+
 function renderList(root, store) {
   const games = store.list('games');
   stats = playStats(store.list('plays'));
-  root.innerHTML = `
-    ${pageHeadHTML({
+  polMode = store.settings.perspektive === 'pol';
+  const head = polMode
+    ? pageHeadHTML({
+      eyebrow: 'Spielekompass · Politische Bildung', title: 'Spiele für politische Bildung',
+      intro: 'Dieselbe Sammlung, gelesen als Erfahrungsraum für Macht, Regeln und Aushandlung. Hier stehen nur Spiele, die das wirklich tragen.',
+    })
+    : pageHeadHTML({
       eyebrow: 'Spielekompass', title: 'Deine Spiele',
       intro: 'Deine Spiele als Kartei: fotografieren, von Claude einordnen lassen und für jede Gruppe das passende Spiel finden.',
       actionsHTML: games.length ? `${PHOTO_INPUT('Spiel fotografieren')}${SHELF_INPUT()}<button type="button" class="btn btn-ghost" data-g="new">${icon('plus')}<span>Ohne Foto</span></button><button type="button" class="btn btn-ghost" data-g="verleih-goto">${icon('send')}<span>Verleih-Link</span></button><button type="button" class="btn btn-ghost" data-g="loan-list">${icon('list')}<span>Ausleihliste</span></button>` : '',
-    })}
-    ${games.length ? `<button type="button" class="tonight-hero" data-g="tonight">
+    });
+  const hero = !games.length ? '' : polMode
+    ? `<a class="tonight-hero pol-hero" href="${href('einheiten')}">
+      <span class="tonight-dice">${icon('list')}</span>
+      <span class="tonight-text"><strong>Einheit planen</strong><span>Spiele zu einem Ablauf bündeln, mit Debriefing, als PDF.</span></span>
+    </a>`
+    : `<button type="button" class="tonight-hero" data-g="tonight">
       <span class="tonight-dice">${icon('dice')}</span>
       <span class="tonight-text"><strong>Was spiele ich heute?</strong><span>Zeit und Personen wählen, würfeln.</span></span>
-    </button>` : ''}
-    <div data-openbar>${loanBarHTML(games)}${openBarHTML(games)}</div>
+    </button>`;
+  root.innerHTML = `
+    ${games.length ? perspectiveSwitchHTML(polMode ? 'pol' : 'paed', { attr: 'data-g="persp" data-id' }) : ''}
+    ${head}
+    ${hero}
+    <div data-openbar>${barsHTML(games)}</div>
     ${games.length ? `<section class="panel finder ${isFolded() ? 'is-folded' : ''}" aria-label="Passende Spiele finden">
       <div class="panel-head">
         <button type="button" class="finder-toggle" data-g="fold" aria-expanded="${!isFolded()}" aria-controls="finder-body">
@@ -532,9 +638,9 @@ function renderList(root, store) {
       </div>
       <div class="finder-body" id="finder-body" ${isFolded() ? 'hidden' : ''}>
       <label class="search">${icon('search')}<input type="search" placeholder="Titel, Thema oder Begriff" value="${esc(filter.query)}" data-g="search" aria-label="Spiele durchsuchen"></label>
-      <div data-controls>${controlsHTML(games)}</div>
+      <div data-controls>${polMode ? polControlsHTML(games) : controlsHTML(games)}</div>
       <div class="finder-foot" data-reset-all>${resetAllHTML()}</div>
-      <p class="hint small">Mechaniken müssen alle zutreffen. Bei Kompetenzen und Labels reicht eines. Mit der Sortierung „Beste Passung zum Filter“ stehen Spiele mit mehr Kompetenz-Treffern oben.</p>
+      <p class="hint small">${polMode ? 'Bei Dimension, Thema, Erfahrungsmodus und Setting reicht eines der gewählten. Nicht geeignete und noch nicht geprüfte Spiele stehen nur in „Pädagogisch“.' : 'Mechaniken müssen alle zutreffen. Bei Kompetenzen und Labels reicht eines. Mit der Sortierung „Beste Passung zum Filter“ stehen Spiele mit mehr Kompetenz-Treffern oben.'}</p>
       </div>
     </section>` : ''}
     <div data-results>${resultsHTML(games)}</div>
@@ -545,10 +651,10 @@ function renderList(root, store) {
     const all = store.list('games');
     stats = playStats(store.list('plays'));
     const controls = root.querySelector('[data-controls]');
-    if (controls) controls.innerHTML = controlsHTML(all);
+    if (controls) controls.innerHTML = polMode ? polControlsHTML(all) : controlsHTML(all);
     root.querySelectorAll('[data-reset-all]').forEach((el) => { el.innerHTML = resetAllHTML(); });
     root.querySelector('[data-results]').innerHTML = resultsHTML(all);
-    root.querySelector('[data-openbar]').innerHTML = loanBarHTML(all) + openBarHTML(all);
+    root.querySelector('[data-openbar]').innerHTML = barsHTML(all);
     hydrateCovers(root.querySelector('[data-results]'));
   };
   // Für update(): nur Teile neu zeichnen, damit Suche und Filter beim Erkennen im Hintergrund nicht springen.
@@ -632,6 +738,18 @@ function renderList(root, store) {
       refresh();
     }
     if (a === 'more-mech') { showAllMechanics = true; refresh(); }
+    if (a === 'persp') {
+      const next = el.dataset.id === 'pol' ? 'pol' : 'paed';
+      if ((store.settings.perspektive || 'paed') !== next) await store.setSettings({ perspektive: next });
+      return;
+    }
+    if (a === 'poltoggle') {
+      const list = polFilter[el.dataset.kind];
+      const i = list.indexOf(el.dataset.id);
+      if (i >= 0) list.splice(i, 1); else list.push(el.dataset.id);
+      refresh();
+    }
+    if (a === 'politik-batch') await openPolitikBatchDialog(store);
     if (a === 'fold') {
       const folded = !isFolded();
       setFolded(folded);
@@ -642,6 +760,7 @@ function renderList(root, store) {
     }
     if (a === 'reset') {
       filter = emptyFilter();
+      polFilter = emptyPolFilter();
       const s = root.querySelector('[data-g="search"]');
       if (s) s.value = '';
       refresh();
@@ -660,6 +779,9 @@ function renderList(root, store) {
         if (n?.shelf) {
           toast(shelfSummary(n.shelf), n.shelf.check ? 'warning' : 'ok');
           await fetchShelfCovers(store, n.shelf);
+        } else if (n?.unit) {
+          toast(`Einheit „${n.unit.title}“ angelegt`);
+          navigate('einheiten/' + n.unit.id);
         } else toast(`Antwort für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
       } catch (err) {
         toast(err.message || 'Das hat nicht geklappt.', 'danger');
@@ -883,8 +1005,17 @@ function realFactHTML(store, g) {
     <span class="small muted">${esc(src)} · Erklären ${esc(aboutText(est.explain))}</span></div>`;
 }
 
+// Gewählter Reiter der Einsatzkarte (Pädagogisch / Politisch) für das offene Spiel. Sonst gilt die Perspektive.
+let cardTab = null;
+let cardTabMode = null;
+let cardTabGame = null;
+
 function renderDetail(root, store, id, navigate) {
   const g = store.get('games', id);
+  polMode = store.settings.perspektive === 'pol';
+  // Nach dem Umschalten der Perspektive zeigt der Reiter wieder die passende Karte.
+  // Ein anderes Spiel startet ebenfalls mit der Karte der Perspektive.
+  if (cardTabMode !== polMode || cardTabGame !== id) { cardTab = null; cardTabMode = polMode; cardTabGame = id; }
   stats = playStats(store.list('plays'));
   if (!g) {
     root.innerHTML = `<a class="back" href="${href('games')}">${icon('chevron-left')}Alle Spiele</a>
@@ -947,8 +1078,7 @@ function renderDetail(root, store, id, navigate) {
           </div>
         </section>
         ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
-        ${einsatzHTML(g)}
-        ${variantsHTML(g)}
+        ${cardWrapHTML(g, cardTab || (polMode ? 'pol' : 'paed'), einsatzHTML(g) + variantsHTML(g), politikHTML(g) + interventionsHTML(g))}
         ${barriersHTML(g)}
         ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
           <div class="game-badges">${chipsList(g.mechanics || [], mechanicLabel)}${(g.tags || []).map((t) => `<span class="badge badge-tag">${esc(t)}</span>`).join('')}</div>
@@ -966,6 +1096,7 @@ function renderDetail(root, store, id, navigate) {
   hydrateCovers(root);
   resumeRecognition(store);
   bindVariants(root);
+  bindCardTabs(root, (id) => { cardTab = id; });
   keepFolds(root, g.id);
 
   // Wischen nach links = nächstes Spiel, nach rechts = vorheriges (wie beim Blättern in Fotos).
@@ -1011,6 +1142,9 @@ function renderDetail(root, store, id, navigate) {
     if (a === 'einsatz-print') printEinsatz(store.get('games', g.id));
     if (a === 'einsatz-edit') { if (await openEinsatzForm(store, store.get('games', g.id))) toast('Einsatzkarte gespeichert'); }
     if (a === 'einsatz-make') await openEinsatzBatchDialog(store, [g.id]);
+    if (a === 'politik-make') await openPolitikBatchDialog(store, [g.id]);
+    if (a === 'politik-edit') { if (await openPolitikForm(store, store.get('games', g.id))) toast('Politische Einsatzkarte gespeichert'); }
+    if (a === 'politik-print') printPolitik(store.get('games', g.id));
     if (a === 'played') await playedToday(store, store.get('games', g.id));
     if (a === 'play-open') openPlayedDialog(store, el.dataset.id);
     if (a === 'edit') {

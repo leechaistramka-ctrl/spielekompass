@@ -108,6 +108,14 @@ Wichtig: Jede Home-Bildschirm-App hat ihren eigenen Speicher. Spiele zwischen Ge
 - „Kartei exportieren“ (in der Kartei und unter Einstellungen) erzeugt eine Datei mit Angaben und Fotos (`{ app: "leeway-spielekompass", format: 1, games, images, people, plays, evenings }`). Beim Einspielen gewinnt die neuere Fassung eines Spiels.
 - Eingespielt werden außerdem Karteien der früheren Spielothek (`app: "leeway-spielothek"`) und Sicherungen des LEEWAY Workspace (`app: "leeway-workspace"`, nur `collections.games`, ohne Fotos).
 
+## Politische Bildung (ab 1.17.0)
+
+- **Perspektive**: Einstellung `perspektive` (`paed`/`pol`), Klasse `persp-pol` am `html`-Element setzt den Akzent `--pol`. Module mit `perspective` erscheinen nur in ihrer Perspektive (`abend` pädagogisch, `einheiten` politisch).
+- **Feld `politik` am Spiel**: `{ eignung: gut|bedingt|nicht, begruendung, dimensionen, themen, modi, kontrovers, settings, alter, kern, lernziel, debriefing: { erleben|analysieren|uebertragen|urteilen: [{ frage, ziel }] }, nachfrage, kontroversen, interventionen: [{ titel, text }], leitung, anknuepfung, edited, at }`. Begriffe in `js/components/politik-data.js`. `edited` schützt vor Überschreiben.
+- **Ansicht**: In `pol` zeigt die Kartei nur Spiele mit `eignung` gut oder bedingt (gut zuerst). Nicht geprüfte zählen im Prüf-Balken, nicht geeignete stehen mit Begründung in „Ausgeblendet“.
+- **Einheiten**: Datenbereich `units`: `{ title, setting, alter, gruppe, lernziel, dimensionen, themen, kontrovers, schritte: [{ minuten, titel, text, gameId, intervention }], material }`.
+- **Verleih-Link**: `detailRow` hängt die politische Karte als Spalte an (volle Zeile 29 Spalten). `data.u` enthält Einheiten, deren Spiele alle im Link stehen (nicht beim kurzen Link). Die Gast-Perspektive bleibt in `leeway-spielekompass-gast-perspektive`.
+
 ## Antwortformat (für Claude)
 
 ```json
@@ -129,3 +137,5 @@ Wichtig: Jede Home-Bildschirm-App hat ihren eigenen Speicher. Spiele zwischen Ge
 - `zuschnitt` gibt den Bereich der Schachtel als Anteile des Fotos an (nur automatisch genutzt). Quellen werden nur als `https://`-Adressen übernommen.
 - Mechaniken und Kompetenzen dürfen als Kennung oder Bezeichnung kommen („Kooperativ“). Unbekannte Begriffe werden zu Schlagworten.
 - Die Listen der Kennungen stehen in `js/components/game-data.js` (`CATEGORIES`, `MECHANICS`, `COMPETENCES`).
+- **Politische Prüfung**: `{"spielekompass-antwort": 1, "auftrag": "politik", "spiele": [{"kennung": "…", "politik": {"eignung": "gut", "begruendung": "…", "dimensionen": ["politics"], "themen": ["macht"], "kontrovers": "hoch", "settings": ["unterricht90"], "kern": "…", "lernziel": "…", "debriefing": {"erleben": [{"frage": "…", "ziel": "…"}], "analysieren": […], "uebertragen": […], "urteilen": […]}, "nachfrage": "…", "kontroversen": "…", "interventionen": [{"titel": "…", "text": "…"}], "leitung": "…", "anknuepfung": "…"}}]}`. Bei `nicht` reicht `eignung` und `begruendung`. Übernimmt nur `politik`, eigene Änderungen bleiben.
+- **Einheit**: `{"spielekompass-antwort": 1, "auftrag": "einheit", "einheit": {"titel": "…", "setting": "unterricht90", "lernziel": "…", "schritte": [{"minuten": 10, "titel": "…", "text": "…", "kennung": "…", "intervention": "…"}]}}` legt eine neue Einheit an.
