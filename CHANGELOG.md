@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.15.3 – 03.12.2026
+**Regalfoto: Cover kommen wieder mit.**
+
+- Fehler behoben: Seit 1.10.0 soll Claude beim Regalfoto für jedes Spiel die Seite bei BoardGameGeek öffnen und dort die Bildadresse ablesen. Bei vielen Schachteln auf einmal lässt Claude diesen Schritt oft aus und schickt keine Bildadressen mit. Texte und Einordnung kamen an, die Cover fehlten
+- Neu: Fehlen nach dem Übernehmen eines Regalfotos Cover, öffnet sich direkt „Bilder ergänzen“ mit genau diesen Spielen: ein kurzer Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Mit API-Schlüssel läuft das automatisch
+- Der Regal-Auftrag bittet Claude ausdrücklich, nach dem Lesen der Rücken jedes Spiel einzeln nach seinem Bild zu suchen, notfalls über die Suchergebnisse statt die Seite selbst
+- Die Rückmeldung nennt, wie viele neue Spiele noch ohne Cover sind
+- Die Cover wandern wie gewohnt beim nächsten „Link aktualisieren“ in den Verleih-Link
+
 ## 1.15.2 – 02.12.2026
 - Die Cover-Meldung zählt jetzt Spiele statt Bilder („Cover für 69 von 70 Spielen bereit“) und nennt die Spiele ohne Cover mit Grund: nur eigenes Foto (wird nie hochgeladen) oder noch kein Bild aus dem Web
 - Der Hinweis „… noch kein Bild aus dem Web“ nennt die betroffenen Spiele

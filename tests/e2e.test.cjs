@@ -1385,6 +1385,26 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       assert(!bad.coverUrl && !bad.cover, 'Fremde Bildadresse übernommen');
     });
 
+    await test('Regalfoto: fehlende Cover → „Bilder ergänzen“ öffnet sich mit genau diesen Spielen, Antwort bringt das Cover', async () => {
+      // Die Crew war schon da, Kingdomino und Azul haben ein Bild: offen bleibt „Böses Bild“ (ungültige Adresse).
+      await bp.waitForSelector('dialog[open].sheet-batch', { timeout: 40000 });
+      const prompt = await bp.textContent('dialog[open].sheet-batch .recog-prompt pre');
+      const bad = await one('Böses Bild');
+      assert(prompt.includes('Böses Bild') && prompt.includes('"auftrag": "bilder"'), 'Bilder-Auftrag ohne das neue Spiel: ' + prompt.slice(0, 300));
+      assert(prompt.indexOf('Böses Bild') < prompt.indexOf('bgg_id: Nummer'), 'Neues Spiel nicht in der Liste');
+      assert((await bp.textContent('dialog[open].sheet-batch .hint')).includes('noch kein Cover'), 'Hinweis auf fehlende Cover fehlt');
+      const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'bilder', spiele: [
+        { kennung: bad.id, bild_url: 'https://cf.geekdo-images.com/ohne-cors/boeses.png' },
+      ] }) + '\n```';
+      await bp.fill('dialog[open].sheet-batch [data-r-answer]', answer);
+      await bp.click('dialog[open].sheet-batch [data-r="apply"]');
+      await bp.waitForSelector('dialog[open].sheet-batch', { state: 'detached' });
+      await bp.waitForFunction((id) => window.__leeway.store.get('games', id).coverUrl, bad.id, { timeout: 10000 });
+      const after = await one('Böses Bild');
+      assert(after.coverUrl.includes('boeses.png') && after.bggImage.includes('boeses.png'), 'Cover aus dem Bilder-Auftrag nicht übernommen');
+      assert((await bp.evaluate(() => import('./js/components/game-ui.js').then((ui) => ui.shelfSummary({ added: [1, 2], known: [], noCover: ['x'] })))).includes('1 noch ohne Cover'), 'Rückmeldung nennt fehlende Cover nicht');
+    });
+
     await test('Regalfoto: Titelbild von BoardGameGeek (Kopie auf dem Gerät, sonst direkt angezeigt, ohne Referrer)', async () => {
       await bp.waitForFunction(() => {
         const gs = window.__leeway.store.state.collections.games;

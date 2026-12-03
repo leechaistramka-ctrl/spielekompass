@@ -10,7 +10,7 @@
  * Der API-Schlüssel liegt nur auf diesem Gerät (localStorage) und ist nicht Teil von Sicherungen.
  * Die Anfragen gehen direkt vom Browser an api.anthropic.com.
  */
-import { autoPrompt, parseRecognition, shelfPrompt } from './game-data.js';
+import { autoPrompt, parseRecognition, shelfPrompt, imagesPrompt } from './game-data.js';
 
 const API_URL = 'https://api.anthropic.com/v1/messages';
 export const MODEL = 'claude-opus-5-5';
@@ -110,4 +110,9 @@ export async function recognizeShelf(imagesBase64) {
   const content = imagesBase64.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
   content.push({ type: 'text', text: shelfPrompt(imagesBase64.length, { search: true }) });
   return askWithSearch(content, { maxTokens: 32000, searches: 15, fetches: 8 });
+}
+
+/** Sucht Schachtelbilder für mehrere Spiele (Text-Auftrag „bilder“). Liefert Claudes Antwort als Text (für applyRecognition). */
+export async function recognizeImages(games) {
+  return askWithSearch([{ type: 'text', text: imagesPrompt(games) }], { maxTokens: 8000, searches: 10, fetches: Math.min(20, games.length + 2) });
 }
