@@ -1,5 +1,17 @@
 # Änderungsprotokoll
 
+## 1.16.0 – 03.12.2026
+**Einsatzkarte, Varianten und Barrierefreiheit.**
+
+- Neu in jedem Spiel: die **Einsatzkarte** mit kurz erklärt, Alter und Gruppe, Förderzielen, pädagogischem Einsatz, Rolle der Anleitung, Stolpersteinen und Reflexionsfragen für danach. Sie ersetzt den Abschnitt „Pädagogisch“. „Als PDF drucken“ macht daraus ein Blatt mit allen Varianten, Hinweisen und dem Schachtelinhalt
+- **Varianten** (Einstieg, Original, Profi, Kooperativ) und **Barrierefreiheit** (Lesen, Sprache, Farben, Feinmotorik, Reizdichte, Konkurrenz, dazu Anpassungstipps) als ausklappbare Abschnitte, nur bei Bedarf offen
+- Claude schreibt alles: „Einsatzkarte mit Claude erstellen“ im Spiel oder „Einsatzkarten ergänzen“ in der Kartei für bis zu 4 Spiele auf einmal. Ein Text-Auftrag an deine Claude-App ohne Zusatzkosten, mit API-Schlüssel auch automatisch. Bei der automatischen Erkennung kommt die Einsatzkarte gleich mit
+- „Anpassen“ ändert die Einsatzkarte von Hand; deine Änderungen bleiben auch bei erneuter Erkennung
+- Neuer Filter **Barrierefreiheit** in der Kartei: Ohne Lesen, Wenig Sprache, Farbsehschwäche ok, Wenig Feinmotorik, Reizarm, Ohne Ausscheiden
+- **Verleihen**: Checkliste „Vollständig bei Ausgabe?“ mit dem Schachtelinhalt und „Einsatzkarte als PDF mitgeben“
+- **Ist zurück**: Notiz zu fehlenden Teilen und Rückmeldung des Gastes. Die Rückmeldungen sammeln sich bei der Einsatzkarte, die Notiz bleibt sichtbar, bis du sie leerst
+- **Gäste** sehen im Verleih-Link die Einsatzkarte, dazu Varianten und Barrierefreiheit zum Ausklappen, und können nach Barrierefreiheit filtern. Nicht dabei: Schachtelinhalt, Notizen und Rückmeldungen. Bitte einmal „Link aktualisieren“ tippen
+
 ## 1.15.3 – 03.12.2026
 **Regalfoto: Cover kommen wieder mit.**
 

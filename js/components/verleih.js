@@ -19,6 +19,7 @@
 import { todayISO } from '../core/utils.js';
 import { DEFAULT_REMIND, daysSince, addLoanLog } from './play-data.js';
 import { hasBggToken, fetchBggImages } from './game-bgg.js';
+import { VARIANTS, BARRIERS, BARRIER_LEVELS } from './game-data.js';
 
 const CONF_KEY = 'leeway-spielekompass-verleih';
 export const LINK_VERSION = 1;
@@ -140,12 +141,46 @@ export function detailRow(g) {
     Number(g.ownMinutes || g.realMinutes) || 0, Number(g.explainMinutes) || 0,
     // Ab 1.14.1: Quellen (nur https-Adressen, ohne die BoardGameGeek-Seite, die kommt aus der BGG-Nummer).
     [...new Set((g.sources || []).map(httpsUrl).filter((u) => u && u !== g.bggUrl))].slice(0, 6),
+    // Ab 1.16.0: Einsatzkarte, Varianten und Barrierefreiheit (ohne Schachtelinhalt, Notizen und Rückmeldungen).
+    einsatzRow(g.einsatz),
   ];
+}
+
+/** Einsatzkarte in kurzer Form für den Link: { k, r, s, f, a, v: [[Stufe, Text, Ziel, Minuten]], b: { Bereich: [Stufe, Text] } } oder 0. */
+export function einsatzRow(e) {
+  if (!e || typeof e !== 'object') return 0;
+  const out = {};
+  if (e.kurz) out.k = clip(e.kurz, 400);
+  if (e.rolle) out.r = clip(e.rolle, 400);
+  if (e.stolpersteine) out.s = clip(e.stolpersteine, 400);
+  if ((e.fragen || []).length) out.f = e.fragen.slice(0, 4).map((q) => clip(q, 160));
+  if (e.anpassung) out.a = clip(e.anpassung, 400);
+  const v = (e.varianten || []).filter((x) => VARIANTS.some((y) => y.id === x.stufe) && x.text).map((x) => [x.stufe, clip(x.text, 400), clip(x.ziel, 80), Number(x.minuten) || 0]);
+  if (v.length) out.v = v;
+  const b = {};
+  for (const x of BARRIERS) { const it = e.barriere?.[x.id]; if (it && BARRIER_LEVELS.includes(it.stufe)) b[x.id] = [it.stufe, clip(it.text, 160)]; }
+  if (Object.keys(b).length) out.b = b;
+  return Object.keys(out).length ? out : 0;
+}
+
+/** Kurze Form aus dem Link → Einsatzkarte wie in der eigenen Kartei (nur Text, für die Anzeige). */
+export function einsatzFromRow(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const str = (x) => (typeof x === 'string' ? x : '');
+  const barriere = {};
+  for (const x of BARRIERS) { const it = o.b?.[x.id]; if (Array.isArray(it) && BARRIER_LEVELS.includes(it[0])) barriere[x.id] = { stufe: it[0], text: str(it[1]) }; }
+  return {
+    kurz: str(o.k), rolle: str(o.r), stolpersteine: str(o.s), anpassung: str(o.a),
+    fragen: Array.isArray(o.f) ? o.f.map(str).filter(Boolean) : [],
+    varianten: Array.isArray(o.v) ? o.v.filter((x) => Array.isArray(x) && VARIANTS.some((y) => y.id === x[0]) && x[1])
+      .map((x) => ({ stufe: x[0], text: str(x[1]), ziel: str(x[2]), minuten: Number(x[3]) > 0 ? Number(x[3]) : null })) : [],
+    barriere, material: [],
+  };
 }
 
 export function rowToGame(r) {
   const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
-    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources] = r;
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources, einsatz] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
@@ -161,6 +196,7 @@ export function rowToGame(r) {
     tags: Array.isArray(tags) ? tags.map(String).filter(Boolean) : [],
     realMinutes: Number(realMinutes) > 0 ? Number(realMinutes) : null, explainMinutes: Number(explainMinutes) > 0 ? Number(explainMinutes) : null,
     sources: Array.isArray(sources) ? sources.map(httpsUrl).filter(Boolean).slice(0, 6) : [],
+    einsatz: einsatzFromRow(einsatz),
   };
 }
 

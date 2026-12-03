@@ -6,17 +6,18 @@ import { emptyStateHTML, pageHeadHTML, confirmDialog, toast, openDialog } from '
 import { href, navigate } from '../core/router.js';
 import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, TIME_STEPS, labelLabel, videoSearchUrl, mergeExpansions, sortExpansions, categoryLabel, mechanicLabel, competenceLabel,
-  playersText, durationText, ageText, timeLabel, isRecognized, needsExpansions, EXP_BATCH, SORTS, DEFAULT_SORT, sortResults, emptyFilter, filterActive, filterCount, filterGames, sampleGames,
+  playersText, durationText, ageText, timeLabel, isRecognized, needsExpansions, EXP_BATCH, BARRIERS, barrierFits, needsEinsatz, EINSATZ_BATCH, SORTS, DEFAULT_SORT, sortResults, emptyFilter, filterActive, filterCount, filterGames, sampleGames,
 } from '../components/game-data.js';
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, addShelfPhotos, shelfSummary, fetchShelfCovers,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openEinsatzBatchDialog, addShelfPhotos, shelfSummary, fetchShelfCovers,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
+import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
-import { openLoanDialog, returnLoan, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
+import { openLoanDialog, openReturnDialog, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
 import { getVerleih, setVerleih, buildShareLink, shareData, findAnfrageCode, shareableGames, fillShareImages, imagePath, imageUrl } from '../components/verleih.js';
 import {
   getGithub, hasGithub, looksLikeToken, connectGithub, disconnectGithub, publishShort, isLiveRaw, linkIdentity, coverStatus, shortHash, GH_TOKEN_URL,
@@ -90,6 +91,20 @@ const resetAllHTML = () => {
 };
 
 /** Bedienfeld „Passende Spiele finden“ (ohne Suchfeld, damit es beim Tippen den Fokus behält). */
+/** Filter „Barrierefreiheit“: nur, wenn mindestens ein Spiel Angaben dazu hat (oder ein Filter gesetzt ist). */
+function barrierBlockHTML(games) {
+  const sel = filter.barriers || [];
+  const known = games.filter((g) => g.einsatz?.barriere && Object.keys(g.einsatz.barriere).length);
+  if (!known.length && !sel.length) return '';
+  return `<div class="finder-block" data-barrier-filter>
+      <p class="finder-label">${icon('shield')} Barrierefreiheit</p>
+      <div class="chips wrap" role="group" aria-label="Barrierefreiheit">
+        ${BARRIERS.map((b) => chip('barriers', b.id, b.filter, sel.includes(b.id), games.filter((g) => barrierFits(g, b.id)).length)).join('')}
+      </div>
+      ${known.length < games.length ? `<p class="hint small">Angaben gibt es für ${esc(plural(known.length, 'Spiel', 'Spiele'))}. Spiele ohne Einsatzkarte fallen bei diesem Filter heraus.</p>` : ''}
+    </div>`;
+}
+
 function controlsHTML(games) {
   const comp = counted(games, 'competences');
   const mech = counted(games, 'mechanics');
@@ -129,6 +144,7 @@ function controlsHTML(games) {
         ${comps.map((c) => chip('competences', c.id, c.label, filter.competences.includes(c.id), games.length ? comp.get(c.id) || 0 : null)).join('')}
       </div>
     </div>
+    ${barrierBlockHTML(games)}
     <div class="finder-block">
       <p class="finder-label">${icon('dice')} Spielart</p>
       <div class="chips" role="group" aria-label="Spielart">
@@ -247,6 +263,18 @@ function openBarHTML(games) {
       <div class="dev-bar-actions">
         ${!hasApiKey() && canReadClipboard() ? `<button type="button" class="btn btn-primary" data-g="paste-answer">${icon('upload')}<span>Antwort übernehmen</span></button>` : ''}
         <button type="button" class="btn ${!hasApiKey() && canReadClipboard() ? 'btn-ghost' : 'btn-primary'}" data-g="recognize-open">${icon('sparkle')}<span>${hasApiKey() ? 'Jetzt erkennen' : 'Mit Claude erkennen'}</span></button>
+      </div>
+    </section>`);
+  }
+  const noEinsatz = games.filter((g) => !isBusy(g) && isRecognized(g) && needsEinsatz(g));
+  if (noEinsatz.length) {
+    parts.push(`<section class="dev-bar einsatz-bar" aria-label="Spiele ohne Einsatzkarte" data-einsatz-bar>
+      <div class="dev-bar-text">
+        <strong>Bei ${esc(plural(noEinsatz.length, 'Spiel', 'Spielen'))} fehlt noch die Einsatzkarte</strong>
+        <span class="small muted">Claude schreibt Einsatzkarte, Varianten, Hinweise zur Barrierefreiheit und den Schachtelinhalt, für bis zu ${EINSATZ_BATCH} Spiele auf einmal${hasApiKey() ? '' : ', ohne Fotos und ohne Zusatzkosten'}.</span>
+      </div>
+      <div class="dev-bar-actions">
+        <button type="button" class="btn btn-ghost" data-g="einsatz-batch">${icon('sparkle')}<span>Einsatzkarten ergänzen</span></button>
       </div>
     </section>`);
   }
@@ -424,7 +452,7 @@ function verleihPanelHTML(store) {
   const link = shortLink();
   return `<div class="api-block" id="verbindung-verleih">
     <h3>${icon('send')} Verleih-Link</h3>
-    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, pädagogischer Einsatz, Kompetenzen, Mechanik, Erweiterungen, Erklärvideo und Quellen, dazu das Cover (verkleinert und verschlüsselt in deinem Repo, nie deine eigenen Fotos) und ob das Spiel frei ist.
+    <p class="muted small">Ein kurzer Link, über den andere deine Kartei ansehen, filtern und eine Ausleihe anfragen können. Gäste sehen alle Infos zu jedem Spiel: worum es geht, Einsatzkarte mit Varianten und Barrierefreiheit, Kompetenzen, Mechanik, Erweiterungen, Erklärvideo und Quellen, dazu das Cover (verkleinert und verschlüsselt in deinem Repo, nie deine eigenen Fotos) und ob das Spiel frei ist.
       Nicht dabei: eigene Fotos, Notizen, Labels, Namen, Ausleihliste, Spielprotokoll und Spieleabende. Der Link bleibt immer gleich. Nach dem Verleihen oder Zurückbekommen tippst du auf „Link aktualisieren“.</p>
     ${noImg ? `<div class="verleih-images"><p class="small"><strong>${esc(plural(noImg, 'Spiel hat', 'Spiele haben'))} noch kein Bild aus dem Web:</strong> ${esc(titleList(noImgGames.map((g) => g.title)))}. <span class="muted">Claude sucht sie im Web, ohne BoardGameGeek-Schlüssel und ohne Zusatzkosten.${hasBggToken() ? ' Mit deinem BoardGameGeek-Schlüssel holt die App sie außerdem beim Aktualisieren selbst.' : ''}</span></p>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-g="verleih-bilder">${icon('sparkle')}<span>Bilder über Claude ergänzen</span></button></div></div>` : ''}
@@ -638,8 +666,9 @@ function renderList(root, store) {
       }
     }
     if (a === 'exp-batch') await openExpansionsBatchDialog(store);
+    if (a === 'einsatz-batch') await openEinsatzBatchDialog(store);
     if (a === 'tonight') openTonightDialog(store);
-    if (a === 'loan-back') { const g = store.get('games', el.dataset.id); if (g) await returnLoan(store, g); }
+    if (a === 'loan-back') { const g = store.get('games', el.dataset.id); if (g) await openReturnDialog(store, g); }
     if (a === 'loan-later') {
       const g = store.get('games', el.dataset.id);
       if (g?.loan) { await store.update('games', g.id, { loan: { ...g.loan, snoozeUntil: addDaysISO(7) } }); toast('Erinnerung in einer Woche'); }
@@ -918,10 +947,9 @@ function renderDetail(root, store, id, navigate) {
           </div>
         </section>
         ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
-        ${(g.competences || []).length || g.pedagogy ? `<section class="panel"><h2>Pädagogisch</h2>
-          ${g.pedagogy ? `<p class="game-text">${esc(g.pedagogy)}</p>` : ''}
-          ${(g.competences || []).length ? `<p class="finder-label">Fördert</p><div class="game-badges">${chipsList(g.competences, competenceLabel)}</div>` : ''}
-        </section>` : ''}
+        ${einsatzHTML(g)}
+        ${variantsHTML(g)}
+        ${barriersHTML(g)}
         ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
           <div class="game-badges">${chipsList(g.mechanics || [], mechanicLabel)}${(g.tags || []).map((t) => `<span class="badge badge-tag">${esc(t)}</span>`).join('')}</div>
         </section>` : ''}
@@ -937,6 +965,7 @@ function renderDetail(root, store, id, navigate) {
     </div>`;
   hydrateCovers(root);
   resumeRecognition(store);
+  bindVariants(root);
 
   // Wischen nach links = nächstes Spiel, nach rechts = vorheriges (wie beim Blättern in Fotos).
   let touch = null;
@@ -977,7 +1006,10 @@ function renderDetail(root, store, id, navigate) {
     if (!el) return;
     const a = el.dataset.g;
     if (a === 'loan') openLoanDialog(store, store.get('games', g.id));
-    if (a === 'loan-back') await returnLoan(store, store.get('games', g.id));
+    if (a === 'loan-back') await openReturnDialog(store, store.get('games', g.id));
+    if (a === 'einsatz-print') printEinsatz(store.get('games', g.id));
+    if (a === 'einsatz-edit') { if (await openEinsatzForm(store, store.get('games', g.id))) toast('Einsatzkarte gespeichert'); }
+    if (a === 'einsatz-make') await openEinsatzBatchDialog(store, [g.id]);
     if (a === 'played') await playedToday(store, store.get('games', g.id));
     if (a === 'play-open') openPlayedDialog(store, el.dataset.id);
     if (a === 'edit') {
