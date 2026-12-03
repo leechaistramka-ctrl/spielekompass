@@ -1,6 +1,6 @@
 {
   "name": "spielekompass",
-  "version": "1.16.1",
+  "version": "1.16.2",
   "private": true,
   "description": "Spielekompass von LEEWAY Studio: die eigene Spielesammlung als Kartei für die pädagogische Arbeit (PWA)",
   "scripts": {

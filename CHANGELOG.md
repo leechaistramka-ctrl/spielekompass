@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 1.16.2 – 03.12.2026
+- Die Einsatzkarte ist jetzt ebenfalls ausklappbar, in der App und für Gäste im Verleih-Link. Zugeklappt zeigt sie die Förderziele des Spiels und Hinweise wie „Teile fehlen“. Ohne Einsatzkarte steht sie in der App offen, damit „Mit Claude erstellen“ sichtbar ist
+- Auf- und zugeklappte Abschnitte bleiben so, wie du sie gelassen hast, auch wenn du im Spiel etwas änderst
+
 ## 1.16.1 – 03.12.2026
 - „Kartei einspielen“ übernimmt jetzt auch eine Antwort-Datei von Claude, z. B. Einsatzkarten für die ganze Kartei auf einmal. Übernommen wird nur der jeweilige Teil, selbst angepasste Einsatzkarten bleiben
 - Antworten dürfen die kurze Kennung aus dem Verleih-Link verwenden

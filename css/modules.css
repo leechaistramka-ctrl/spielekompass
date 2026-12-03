@@ -1038,3 +1038,5 @@ body.has-korb .guest-foot { padding-bottom: 96px; }
   #print-sheet .print-brand { font-size: 9pt; letter-spacing: .1em; text-transform: uppercase; color: #8a6a2f; }
   #print-sheet .print-meta { color: #555; }
 }
+.game-fold > summary .einsatz-goals { flex-basis: 100%; margin-top: 4px; }
+.game-fold > summary .fold-icon { top: 22px; translate: 0 -50%; }
