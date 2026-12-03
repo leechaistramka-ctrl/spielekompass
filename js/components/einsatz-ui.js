@@ -3,7 +3,7 @@
  * Wird in der eigenen Kartei (games.js) und auf der Gäste-Seite (leihen.js) genutzt.
  */
 import { icon } from '../core/icons.js';
-import { esc } from '../core/utils.js';
+import { esc, plural } from '../core/utils.js';
 import { shortDate } from './play-data.js';
 import { openFormDialog } from '../core/ui.js';
 import {
@@ -28,12 +28,16 @@ export function einsatzHTML(g, { guest = false } = {}) {
   const has = hasEinsatz(g);
   if (!has && !g.pedagogy && !comps.length && guest) return '';
   const feedback = guest ? [] : (g.feedback || []).slice(-3).reverse();
-  return `<section class="panel game-einsatz" aria-label="Einsatzkarte" data-einsatz>
-    <h2>Einsatzkarte</h2>
+  // Ausklappbar wie Varianten und Barrierefreiheit. Ohne Einsatzkarte (eigene Kartei) offen, damit „Erstellen“ sichtbar ist.
+  const open = !guest && !has;
+  const summary = [!guest && g.missingNote ? 'Teile fehlen' : '', feedback.length ? plural(feedback.length, 'Rückmeldung', 'Rückmeldungen') : ''].filter(Boolean).join(' · ');
+  // Förderziele stehen sichtbar im zugeklappten Kopf, der Rest beim Aufklappen.
+  const goals = comps.length ? `<div class="game-badges einsatz-goals" aria-label="Förderziele">${comps.map((c) => `<span class="badge">${esc(competenceLabel(c))}</span>`).join('')}</div>` : '';
+  return `<details class="panel game-fold game-einsatz" aria-label="Einsatzkarte" data-einsatz ${open ? 'open' : ''}>
+    <summary><h2>Einsatzkarte</h2>${summary ? `<span class="small muted">${esc(summary)}</span>` : ''}${goals}${icon('chevron-down', 'fold-icon')}</summary>
     <div class="einsatz-rows">
       ${row('info', 'Kurz erklärt', para(e.kurz))}
       ${has || guest ? row('users', 'Alter und Gruppe', para(groupLine(g))) : ''}
-      ${row('compass', 'Förderziele', comps.length ? `<div class="game-badges">${comps.map((c) => `<span class="badge">${esc(competenceLabel(c))}</span>`).join('')}</div>` : '')}
       ${row('sparkle', 'Pädagogisch', para(g.pedagogy))}
       ${row('flag', 'Rolle der Anleitung', para(e.rolle))}
       ${row('bell', 'Stolpersteine', para(e.stolpersteine))}
@@ -48,7 +52,7 @@ export function einsatzHTML(g, { guest = false } = {}) {
         : `<button type="button" class="btn btn-primary" data-g="einsatz-make">${icon('sparkle')}<span>Einsatzkarte mit Claude erstellen</span></button>
         <p class="hint small">Kurz erklärt, Rolle der Anleitung, Stolpersteine, Reflexionsfragen, Varianten und Barrierefreiheit.</p>`}
     </div>`}
-  </section>`;
+  </details>`;
 }
 
 /** Varianten als ausklappbarer Abschnitt; eine Stufe ist sichtbar, die anderen per Antippen. */
@@ -83,6 +87,20 @@ export function barriersHTML(g, { open = false } = {}) {
     </ul>
     ${g.einsatz?.anpassung ? `<p class="einsatz-tip"><strong>Anpassen:</strong> ${esc(g.einsatz.anpassung)}</p>` : ''}
   </details>`;
+}
+
+/** Auf- und zugeklappte Abschnitte je Spiel merken, damit sie nach einer Änderung (neu zeichnen) so bleiben. */
+const folds = new Map(); // Spiel-Kennung → { data-einsatz: true/false, … }
+export function keepFolds(root, id) {
+  const state = folds.get(id) || {};
+  folds.set(id, state);
+  for (const key of ['data-einsatz', 'data-variants', 'data-barriers']) {
+    const d = root.querySelector(`details[${key}]`);
+    if (!d) continue;
+    if (key in state) d.open = state[key];
+    // Nur echtes Antippen zählt (das Ereignis „toggle“ kommt auch beim ersten Zeichnen).
+    d.querySelector(':scope > summary')?.addEventListener('click', () => { state[key] = !d.open; });
+  }
 }
 
 /** Klicks auf die Stufen-Knöpfe der Varianten (einmal am Wurzel-Element anmelden). */

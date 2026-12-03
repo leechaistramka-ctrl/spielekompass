@@ -1653,7 +1653,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert((await p.locator('dialog.sheet-loanlist .loan-row').first().textContent()).includes('Dixit'), 'Am längsten verliehenes Spiel nicht zuerst');
     await p.click('dialog.sheet-loanlist .loan-row:has-text("Pandemie") [data-loan-back]');
     await p.click('dialog.sheet-return[open] [data-ret-save]');
-    await p.waitForFunction(() => document.querySelector('dialog.sheet-loanlist')?.textContent.includes('Früher ausgeliehen'));
+    await p.waitForFunction(() => document.querySelector('dialog.sheet-loanlist')?.textContent.includes('1 Spiel ist gerade verliehen'));
     list = await p.textContent('dialog.sheet-loanlist');
     assert(list.includes('1 Spiel ist gerade verliehen'), 'Zähler nach Rückgabe falsch: ' + list);
     await p.click('dialog.sheet-loanlist .loan-row:has-text("Dixit") [data-loan-open]');
@@ -1909,6 +1909,8 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(g.title === 'Halli Galli' && g.einsatz.varianten.length === 4 && g.einsatz.varianten[0].stufe === 'einstieg' && g.einsatz.material.length === 3, 'Einsatzkarte falsch gelesen: ' + JSON.stringify(g.einsatz));
     assert(g.einsatz.barriere.lesen.stufe === 'gut' && !g.einsatz.barriere.motorik, 'Barrierefreiheit falsch gelesen');
     // Einsatzkarte offen, Varianten und Barrierefreiheit eingeklappt
+    await p.waitForSelector('[data-einsatz]:not([open])');
+    await p.click('[data-einsatz] > summary');
     await p.waitForSelector('[data-einsatz] [data-g="einsatz-print"]');
     const card = await p.textContent('[data-einsatz]');
     assert(card.includes('Fruchtkarten aufdecken') && card.includes('Erst mitspielen') && card.includes('Was hilft dir'), 'Einsatzkarte unvollständig: ' + card);
@@ -1956,6 +1958,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await gp.waitForSelector('.guest-card');
     await gp.click('.guest-card:has-text("Halli Galli")');
     await gp.waitForSelector('dialog[open] [data-einsatz]');
+    assert(!(await gp.getAttribute('dialog[open] [data-einsatz]', 'open')), 'Einsatzkarte beim Gast nicht eingeklappt');
     const guest = await gp.textContent('dialog[open] .sheet-body');
     assert(guest.includes('Eigener Text') && guest.includes('Varianten') && guest.includes('Barrierefreiheit') && !guest.includes('56 Fruchtkarten'), 'Gast-Ansicht falsch: ' + guest);
     assert(!(await gp.locator('dialog[open] [data-g="einsatz-edit"]').count()), 'Gast kann anpassen');

@@ -14,7 +14,7 @@ import {
   enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openEinsatzBatchDialog, addShelfPhotos, shelfSummary, fetchShelfCovers,
 } from '../components/game-ui.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
-import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
+import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, keepFolds, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import { playStats, loanDue, daysSince, agoText, shortDate, estimateDuration, measuredDurations, aboutText, DURATION_SOURCES } from '../components/play-data.js';
 import { openLoanDialog, openReturnDialog, playedToday, openPlayedDialog, playSummary, openTonightDialog, personName, openAnfrageDialog, openLoanListDialog } from '../components/play-ui.js';
@@ -966,6 +966,7 @@ function renderDetail(root, store, id, navigate) {
   hydrateCovers(root);
   resumeRecognition(store);
   bindVariants(root);
+  keepFolds(root, g.id);
 
   // Wischen nach links = nächstes Spiel, nach rechts = vorheriges (wie beim Blättern in Fotos).
   let touch = null;
