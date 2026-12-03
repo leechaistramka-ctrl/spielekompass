@@ -1173,13 +1173,20 @@ export async function exportKartei(store) {
 }
 
 /**
- * Spiele (mit Fotos) aus einer Kartei-Datei übernehmen. Gleiche Spiele werden durch die neuere Fassung ersetzt.
+ * Spiele (mit Fotos) aus einer Kartei-Datei übernehmen. Eine Antwort-Datei von Claude (spielekompass-antwort)
+ * wird wie „Antwort übernehmen“ angewendet, z. B. Einsatzkarten für alle Spiele auf einmal. Gleiche Spiele werden durch die neuere Fassung ersetzt.
  * Versteht auch die Kartei der früheren Spielothek und eine normale Sicherung des LEEWAY Workspace
  * (dort nur die Spiele, ohne Fotos).
  */
 export async function importKartei(store, file) {
+  const raw = await file.text();
+  // Antwort-Datei von Claude (z. B. Einsatzkarten für die ganze Kartei): wie „Antwort übernehmen“, nur über die Kennung.
+  if (looksLikeAnswer(raw) && !/"app"\s*:\s*"leeway-/.test(raw.slice(0, 200))) {
+    const ids = store.list('games').map((g) => g.id);
+    return applyRecognition(store, raw, ids, { strict: true });
+  }
   let data;
-  try { data = JSON.parse(await file.text()); } catch { throw new Error('Die Datei ist keine gültige JSON-Datei.'); }
+  try { data = JSON.parse(raw); } catch { throw new Error('Die Datei ist keine gültige JSON-Datei.'); }
   let list = null;
   if ((data?.app === KARTEI_APP || data?.app === KARTEI_OLD) && Array.isArray(data.games)) list = data.games;
   else if (data?.app === WORKSPACE_BACKUP && Array.isArray(data.collections?.games)) list = data.collections.games;

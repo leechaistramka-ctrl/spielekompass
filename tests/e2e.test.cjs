@@ -1967,6 +1967,30 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Einsatzkarten-Datei über „Kartei einspielen“: kurze Kennung, nur Einsatzkarte, eigene bleibt', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const ids = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      const mk = (title, extra = {}) => s.create('games', { title, mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' }, ...extra });
+      const a = await mk('Dixit'); const b = await mk('Hanabi', { einsatz: { kurz: 'Meins', edited: true, varianten: [], barriere: {}, fragen: [], material: [] } });
+      return [a.id, b.id];
+    });
+    const short = (id) => id.replace(/-/g, '').slice(0, 8);
+    const body = JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'einsatz', spiele: [
+      { kennung: short(ids[0]), titel: 'Falsch', einsatz: { kurz: 'Bilder deuten.', varianten: [{ stufe: 'einstieg', text: 'Weniger Karten.' }], barriere: { lesen: { stufe: 'gut' } } } },
+      { kennung: short(ids[1]), einsatz: { kurz: 'Von Claude' } },
+      { kennung: 'unbekannt1', einsatz: { kurz: 'Gibt es nicht' } },
+    ] });
+    await p.goto(BASE + '#/settings');
+    await p.setInputFiles('input[data-s="import"]', { name: 'einsatzkarten.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+    await p.waitForFunction((id) => window.__leeway.store.get('games', id).einsatz?.kurz === 'Bilder deuten.', ids[0]);
+    const [a, b] = await p.evaluate((x) => x.map((id) => window.__leeway.store.get('games', id)), ids);
+    assert(a.title === 'Dixit' && a.einsatz.barriere.lesen.stufe === 'gut', 'Mehr als die Einsatzkarte geändert');
+    assert(b.einsatz.kurz === 'Meins', 'Eigene Einsatzkarte überschrieben');
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Verleih-Link: volle Infos gekürzt, kurzer Link ohne Beschreibungen, alte Links lesbar', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const r = await p.evaluate(async () => {

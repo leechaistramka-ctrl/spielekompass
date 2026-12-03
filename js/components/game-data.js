@@ -790,6 +790,12 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
   items.forEach((it, n) => {
     if (!it || typeof it !== 'object') return;
     let id = ids.includes(it.kennung) ? it.kennung : null;
+    // Kurze Kennung (z. B. aus dem Verleih-Link, mindestens 8 Zeichen): eindeutiger Anfang der Kennung ohne Bindestriche.
+    if (!id && typeof it.kennung === 'string' && it.kennung.replace(/-/g, '').length >= 8) {
+      const short = it.kennung.replace(/-/g, '');
+      const hits = ids.filter((x) => String(x).replace(/-/g, '').startsWith(short));
+      if (hits.length === 1) id = hits[0];
+    }
     if (!id && !strict && ids.length === 1) id = ids[0];
     if (!id && !strict && ids[n] && !used.has(ids[n])) id = ids[n];
     if (!id || used.has(id)) return;
