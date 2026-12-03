@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 1.16.1 – 03.12.2026
+- „Kartei einspielen“ übernimmt jetzt auch eine Antwort-Datei von Claude, z. B. Einsatzkarten für die ganze Kartei auf einmal. Übernommen wird nur der jeweilige Teil, selbst angepasste Einsatzkarten bleiben
+- Antworten dürfen die kurze Kennung aus dem Verleih-Link verwenden
+
 ## 1.16.0 – 03.12.2026
 **Einsatzkarte, Varianten und Barrierefreiheit.**
 
