@@ -1045,6 +1045,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     const { ctx: ac, page: ap } = await newPage(browser);
     const games = () => ap.evaluate(() => window.__leeway.store.state.collections.games);
     const requests = [];
+    const komplettReqs = [];
     let mode = 'ok';
     let delay = 0;
     const fence = '```';
@@ -1057,6 +1058,17 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await ap.route('https://api.anthropic.com/v1/messages', async (route) => {
       const req = route.request();
       const body = JSON.parse(req.postData());
+      const ask = body.messages[0].content.map((c) => c.text || '').join('');
+      // „Alles ergänzen“ im Hintergrund: eigene Antwort, getrennt gezählt
+      if (ask.includes('"auftrag": "komplett"')) {
+        komplettReqs.push(ask);
+        const ids = [...ask.matchAll(/Kennung (\S+):/g)].map((m) => m[1]);
+        const text = `${fence}json\n${JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'komplett', spiele: ids.map((kennung) => ({
+          kennung, bild_url: 'https://cf.geekdo-images.com/api/crew.png', einsatz: { kurz: 'Aus der Ergänzung.' },
+          politik: { eignung: 'bedingt', begruendung: 'Kooperation gegen Eigennutz, nur mit Intervention.' } })) })}\n${fence}`;
+        return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({
+          id: 'msg_k', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } }) });
+      }
       requests.push({ headers: req.headers(), body });
       if (delay) await new Promise((r) => setTimeout(r, delay));
       const cors = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
@@ -1108,6 +1120,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const img = first.body.messages[0].content.find((c) => c.type === 'image');
       assert(img && img.source.media_type === 'image/jpeg' && img.source.data.length > 1000, 'Foto fehlt in der Anfrage');
       assert(first.body.messages[0].content.some((c) => c.type === 'text' && c.text.includes('BoardGameGeek')), 'Auftrag nennt BoardGameGeek nicht');
+      assert(first.body.messages[0].content.some((c) => c.type === 'text' && c.text.includes('"einsatz"') && c.text.includes('"politik"') && c.text.includes('Nicht jedes Spiel taugt')), 'Erkennung fragt Einsatzkarte und politische Einordnung nicht gleich mit');
       assert(second.body.messages.length === 2 && second.body.messages[1].role === 'assistant', 'Fortsetzung falsch');
       const size = await ap.evaluate(async (id) => {
         const db = await new Promise((r) => { const q = indexedDB.open('leeway-spielekompass-bilder'); q.onsuccess = () => r(q.result); });
@@ -1117,6 +1130,16 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
         return [cover.width, cover.height, orig.width, orig.height];
       }, autoId);
       assert(size.join() === '636,747,1200,900', 'Zuschnitt falsch: ' + size.join());
+    });
+
+    await test('Automatisch (Claude API): Was Claude ausgelassen hat, ergänzt der Hintergrund ohne Klick', async () => {
+      // Die nachgebildete Erkennung liefert weder Cover noch Einsatzkarte noch Einordnung → ein Auftrag „komplett“ holt alles.
+      await ap.waitForFunction((id) => { const g = window.__leeway.store.get('games', id); return g.einsatz?.kurz && g.politik?.eignung; }, autoId, { timeout: 20000 });
+      const g = await ap.evaluate((id) => window.__leeway.store.get('games', id), autoId);
+      assert(g.einsatz.kurz === 'Aus der Ergänzung.' && g.politik.eignung === 'bedingt' && g.bggImage.includes('crew.png'), 'Ergänzung nicht übernommen: ' + JSON.stringify([g.einsatz, g.politik, g.bggImage]));
+      assert(g.title === 'Die Crew' && g.cover === true, 'Ergänzung hat Erkennung oder eigenes Foto überschrieben');
+      assert(komplettReqs.length === 1 && komplettReqs[0].includes(`Kennung ${autoId}:`), 'Ergänzung nicht genau einmal angefragt');
+      assert(!(await ap.isVisible('dialog[open]')), 'Es sollte kein Dialog erscheinen');
     });
 
     await test('Automatisch (Claude API): Detail mit Komplexität und Quellen, Zuschnitt anpassen', async () => {
@@ -1350,7 +1373,9 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
         erweiterungen_im_regal: [{ name: 'Die Crew – Bonus-Missionen', bgg_id: 402 }] },
       { titel: 'Kingdomino', verlag: 'Pegasus', spieler_min: 2, spieler_max: 4, alter_ab: 8, kategorie: 'familie', sicherheit: 'hoch',
         gelesen: 'KINGDOMINO', bild_url: 'https://cf.geekdo-images.com/mit-cors/pic1.png',
-        erweiterungen_im_regal: [{ name: 'Queendomino' }] },
+        erweiterungen_im_regal: [{ name: 'Queendomino' }],
+        einsatz: { kurz: 'Reiche aus Dominos bauen.', varianten: [{ stufe: 'einstieg', text: 'Ohne Punkte.' }], barriere: { lesen: { stufe: 'gut' } } },
+        politik: { eignung: 'nicht', begruendung: 'Legespiel ohne gesellschaftlichen Kern.' } },
       { titel: 'Azul', sicherheit: 'niedrig', gelesen: 'AZ…', bild_url: 'https://cf.geekdo-images.com/ohne-cors/pic2.png' },
       { titel: 'azul', sicherheit: 'niedrig' },
       { titel: 'Böses Bild', sicherheit: 'hoch', bild_url: 'http://example.org/x.png' },
@@ -1365,6 +1390,10 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const prompt = await bp.textContent('dialog[open] .recog-prompt pre');
       assert(prompt.includes('"auftrag": "regal"') && prompt.includes('Grundspiel') && prompt.includes('erweiterungen_im_regal') && prompt.includes('bild_url'), 'Auftrag unvollständig');
       assert(!prompt.includes('zuschnitt'), 'Regalfoto braucht keinen Zuschnitt');
+      // Ein Auftrag für alles: Einsatzkarte und politische Einordnung (ehrlich, mit Debriefing) kommen gleich mit
+      assert(prompt.includes('"einsatz"') && prompt.includes('"politik"') && prompt.includes('debriefing') && prompt.includes('Nicht jedes Spiel taugt'), 'Regal-Auftrag holt nicht alles auf einmal');
+      assert(prompt.includes('spielekompass-antwort.json'), 'Hinweis auf Antwort-Datei fehlt');
+      assert(await bp.locator('dialog[open].sheet-shelf [data-r-file]').count() === 1, 'Knopf „Antwort-Datei wählen“ fehlt');
     });
 
     await test('Regalfoto: Antwort übernehmen → neue Grundspiele, keine Duplikate, Erweiterungen abgehakt, „bitte prüfen“', async () => {
@@ -1387,30 +1416,38 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       const kd = await one('Kingdomino');
       assert(kd.shelf?.seen === 'KINGDOMINO' && kd.check === false && kd.recognition.status === 'done', 'Kingdomino falsch: ' + JSON.stringify(kd));
       assert(kd.expansions.some((x) => x.name === 'Queendomino' && x.owned), 'Queendomino nicht als vorhanden eingetragen');
+      assert(kd.einsatz?.kurz === 'Reiche aus Dominos bauen.' && kd.politik?.eignung === 'nicht', 'Einsatzkarte/Einordnung aus dem Regal-Auftrag fehlen: ' + JSON.stringify([kd.einsatz, kd.politik]));
       const az = await one('Azul');
       assert(az.check === true, 'Unsicherer Treffer nicht als „bitte prüfen“ markiert');
       const bad = await one('Böses Bild');
       assert(!bad.coverUrl && !bad.cover, 'Fremde Bildadresse übernommen');
     });
 
-    await test('Regalfoto: fehlende Cover → „Bilder ergänzen“ öffnet sich mit genau diesen Spielen, Antwort bringt das Cover', async () => {
-      // Die Crew war schon da, Kingdomino und Azul haben ein Bild: offen bleibt „Böses Bild“ (ungültige Adresse).
+    await test('Regalfoto: was fehlt → ein Auftrag „Alles ergänzen“ nur für die neuen Spiele, weiter mit den nächsten', async () => {
+      // Die Crew war schon da (bleibt außen vor). Kingdomino ist vollständig. Offen: Azul (Einsatz, Politik) und „Böses Bild“ (alles).
       await bp.waitForSelector('dialog[open].sheet-batch', { timeout: 40000 });
       const prompt = await bp.textContent('dialog[open].sheet-batch .recog-prompt pre');
       const bad = await one('Böses Bild');
-      assert(prompt.includes('Böses Bild') && prompt.includes('"auftrag": "bilder"'), 'Bilder-Auftrag ohne das neue Spiel: ' + prompt.slice(0, 300));
-      assert(prompt.indexOf('Böses Bild') < prompt.indexOf('bgg_id: Nummer'), 'Neues Spiel nicht in der Liste');
-      assert((await bp.textContent('dialog[open].sheet-batch .hint')).includes('noch kein Cover'), 'Hinweis auf fehlende Cover fehlt');
-      const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'bilder', spiele: [
-        { kennung: bad.id, bild_url: 'https://cf.geekdo-images.com/ohne-cors/boeses.png' },
-      ] }) + '\n```';
-      await bp.fill('dialog[open].sheet-batch [data-r-answer]', answer);
-      await bp.click('dialog[open].sheet-batch [data-r="apply"]');
-      await bp.waitForSelector('dialog[open].sheet-batch', { state: 'detached' });
+      const az = await one('Azul');
+      assert(prompt.includes('"auftrag": "komplett"') && prompt.includes('Böses Bild') && prompt.includes('Azul'), 'Ergänzungs-Auftrag falsch: ' + prompt.slice(0, 400));
+      assert(!prompt.includes('Kingdomino') && !prompt.includes('Die Crew'), 'Vollständige oder alte Spiele im Auftrag');
+      assert(/Böses Bild“ – bitte: bild_url, einsatz, politik/.test(prompt) && /Azul“ – bitte: einsatz, politik/.test(prompt), 'Je Spiel nicht nur das Fehlende angefragt');
+      assert((await bp.textContent('dialog[open].sheet-batch .hint')).includes('fehlt noch'), 'Hinweis auf Fehlendes fehlt');
+      // Erste Runde: nur „Böses Bild“ (als Datei), Azul bleibt offen → das Fenster öffnet sich gleich wieder
+      const answer = JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'komplett', spiele: [
+        { kennung: bad.id, bild_url: 'https://cf.geekdo-images.com/ohne-cors/boeses.png', einsatz: { kurz: 'Von Claude.' }, politik: { eignung: 'bedingt', begruendung: 'Nur mit Intervention.', debriefing: { erleben: [{ frage: 'Wann kippte es?', ziel: 'Erleben benennen' }] } } },
+      ] });
+      await bp.setInputFiles('dialog[open].sheet-batch [data-r-file]', { name: 'spielekompass-antwort.json', mimeType: 'application/json', buffer: Buffer.from(answer) });
       await bp.waitForFunction((id) => window.__leeway.store.get('games', id).coverUrl, bad.id, { timeout: 10000 });
       const after = await one('Böses Bild');
-      assert(after.coverUrl.includes('boeses.png') && after.bggImage.includes('boeses.png'), 'Cover aus dem Bilder-Auftrag nicht übernommen');
-      assert((await bp.evaluate(() => import('./js/components/game-ui.js').then((ui) => ui.shelfSummary({ added: [1, 2], known: [], noCover: ['x'] })))).includes('1 noch ohne Cover'), 'Rückmeldung nennt fehlende Cover nicht');
+      assert(after.coverUrl.includes('boeses.png') && after.bggImage.includes('boeses.png'), 'Cover aus dem Ergänzungs-Auftrag nicht übernommen');
+      assert(after.einsatz.kurz === 'Von Claude.' && after.politik.eignung === 'bedingt' && after.politik.debriefing.erleben[0].frage === 'Wann kippte es?', 'Einsatz/Politik nicht übernommen');
+      await bp.waitForFunction(() => document.querySelector('dialog[open].sheet-batch .recog-prompt pre')?.textContent.includes('Azul') && !document.querySelector('dialog[open].sheet-batch .recog-prompt pre').textContent.includes('Böses Bild'), null, { timeout: 5000 });
+      assert((await bp.textContent('dialog[open].sheet-batch .hint')).includes('Weiter geht'), 'Nächste Runde nicht angekündigt');
+      await bp.click('dialog[open].sheet-batch [data-close]');
+      await bp.waitForSelector('dialog[open].sheet-batch', { state: 'detached' });
+      assert(!(await one('Azul')).einsatz, 'Azul ohne Antwort verändert');
+      assert((await bp.evaluate(() => import('./js/components/game-ui.js').then((ui) => ui.shelfSummary({ added: [1, 2], known: [], noCover: ['x'], incomplete: ['y'] })))).includes('1 noch ohne Cover'), 'Rückmeldung nennt fehlende Cover nicht');
     });
 
     await test('Regalfoto: Titelbild von BoardGameGeek (Kopie auf dem Gerät, sonst direkt angezeigt, ohne Referrer)', async () => {
@@ -1886,7 +1923,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     });
     // Kartei: Hinweis auf fehlende Einsatzkarten, noch kein Barrierefreiheits-Filter
     await p.goto(BASE + '#/games');
-    await p.waitForSelector('[data-einsatz-bar]');
+    await p.waitForSelector('[data-komplett-bar]');
     assert(!(await p.locator('[data-barrier-filter]').count()), 'Filter ohne Angaben sichtbar');
     // Detail: Knopf erstellt den Auftrag nur für dieses Spiel
     await p.goto(BASE + '#/games/' + id);

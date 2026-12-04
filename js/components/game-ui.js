@@ -13,8 +13,9 @@ import {
   CATEGORIES, MECHANICS, COMPETENCES, LABELS, cleanVideoUrl, resolveExpansions, mergeExpansions, NEW_TITLE, shelfPrompt, parseShelf, isShelfAnswer, findSameGame, SHELF_MAX, recognitionPrompt, expansionsPrompt, needsExpansions, EXP_BATCH, durationPrompt, needsDuration, DUR_BATCH, parseRecognition, looksLikeAnswer,
   imagesPrompt, needsImage, IMG_BATCH, textsPrompt, needsText, TEXT_BATCH, einsatzPrompt, needsEinsatz, EINSATZ_BATCH,
 } from './game-data.js';
-import { isPolitikAnswer, parsePolitik, politikPrompt, needsPolitik, POL_BATCH, isUnitAnswer, readUnit } from './politik-data.js';
-import { hasApiKey, recognizeGame, recognizeShelf, recognizeImages, recognizeEinsatz } from './game-ai.js';
+import { isPolitikAnswer, parsePolitik, politikPrompt, needsPolitik, POL_BATCH, isUnitAnswer, readUnit, readPolitik } from './politik-data.js';
+import { hasApiKey, recognizeGame, recognizeShelf, recognizeEinsatz, recognizeKomplett } from './game-ai.js';
+import { fullExtra, komplettPrompt, isKomplettAnswer, parseKomplett, needsKomplett, missingParts, partLabel, KOMPLETT_BATCH, KOMPLETT_API_BATCH } from './komplett.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
 
 const COVER_SIZE = 800; // längste Kante des gespeicherten Titelbilds in Pixeln
@@ -385,6 +386,10 @@ async function recognizeOne(store, id) {
   const b64 = photo ? (await blobToDataURL(photo)).split(',')[1] : null;
   const patch = await recognizeGame(game, b64);
   if (!store.get('games', id)) return; // inzwischen gelöscht
+  // Selbst angepasste Einsatzkarte und politische Einordnung bleiben erhalten.
+  const cur = store.get('games', id);
+  if (patch.einsatz && cur.einsatz?.edited) delete patch.einsatz;
+  if (patch.politik && cur.politik?.edited) delete patch.politik;
   if (original) {
     try {
       await putImage(id, await cropFromBox(original, patch.cropBox || null));
@@ -394,6 +399,8 @@ async function recognizeOne(store, id) {
   }
   await store.update('games', id, resolveExpansions(store.get('games', id), patch));
   await enqueueBgg(store, [store.get('games', id)], { force: true });
+  // Was Claude ausgelassen hat (z. B. Cover ohne BoardGameGeek-Schlüssel), holt die Ergänzung im Hintergrund.
+  enqueueKomplett(store, [id], { quiet: true });
 }
 
 /** Läuft beim Öffnen der Kartei: unterbrochene Erkennungen (z. B. App geschlossen) fortsetzen. */
@@ -639,8 +646,27 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+/** Ergebnis von „Alles ergänzen“ eintragen: nur fehlende Teile, selbst Angepasstes bleibt. */
+async function applyKomplettPatch(store, id, patch) {
+  const g = store.get('games', id);
+  if (!g) return;
+  const p = {};
+  if (patch.einsatz && !g.einsatz?.edited && needsEinsatz(g)) p.einsatz = patch.einsatz;
+  if (patch.politik && !g.politik?.edited && needsPolitik(g)) p.politik = patch.politik;
+  if (patch.bggIdFound && !g.bggId) p.bggId = patch.bggIdFound;
+  if (Object.keys(p).length) await store.update('games', id, p);
+  if (patch.bggImage && needsImage(g)) await setCoverFromUrl(store, id, patch.bggImage);
+}
+
 /** Wendet eine eingefügte Antwort an. Liefert die Anzahl aktualisierter Spiele. */
 export async function applyRecognition(store, answer, ids, options = {}) {
+  // „Alles ergänzen“: Cover, Einsatzkarte, politische Einordnung. Nur was fehlt, selbst Angepasstes bleibt.
+  if (isKomplettAnswer(answer)) {
+    const changes = parseKomplett(answer, ids);
+    if (options.info) options.info.truncated = !!changes.truncated;
+    for (const { id, patch } of changes) await applyKomplettPatch(store, id, patch);
+    return changes.filter(({ id }) => store.get('games', id)).length;
+  }
   // Politische Einordnung: nur das Feld „politik“, selbst angepasste Karten bleiben.
   if (isPolitikAnswer(answer)) {
     const changes = parsePolitik(answer, ids);
@@ -654,8 +680,13 @@ export async function applyRecognition(store, answer, ids, options = {}) {
   const changes = parseRecognition(answer, ids, options);
   if (options.info) options.info.truncated = !!changes.truncated;
   const done = [];
-  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage, onlyTexts } of changes) {
+  for (const { id, patch, onlyExpansions, onlyPatch, onlyImage, onlyTexts, politik } of changes) {
     if (!store.get('games', id)) continue;
+    // Erkennung mit allem: politische Einordnung kommt gleich mit (selbst angepasste bleibt).
+    if (politik && !onlyPatch && !onlyImage && !onlyTexts && !onlyExpansions && !store.get('games', id).politik?.edited) {
+      const pol = readPolitik(politik);
+      if (pol) patch.politik = pol;
+    }
     if (onlyTexts) {
       // Nur leere Felder füllen: eigene Beschreibungen bleiben unangetastet.
       const g = store.get('games', id);
@@ -725,6 +756,26 @@ export async function applyFromClipboard(store) {
   return n;
 }
 
+const FILE_BTN = `<label class="btn btn-ghost file-btn">${icon('download')}<span>Antwort-Datei wählen</span>
+  <input type="file" accept=".json,.txt,application/json,text/plain" data-r-file class="visually-hidden"></label>`;
+const FILE_HINT = '<p class="hint small">Hat Claude die Antwort als Datei geliefert („spielekompass-antwort.json“), sie herunterladen und hier mit „Antwort-Datei wählen“ übernehmen.</p>';
+
+/** „Antwort-Datei wählen“: Inhalt ins Antwortfeld legen und übernehmen. */
+function wireAnswerFile(dlg, answer, apply) {
+  dlg.querySelector('[data-r-file]')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      answer.value = await file.text();
+      if (!looksLikeAnswer(answer.value)) throw new Error('Diese Datei ist keine Antwort für den Spielekompass.');
+      await apply();
+    } catch (err) {
+      toast(err.message || 'Das hat nicht geklappt.', 'danger');
+    }
+  });
+}
+
 /**
  * Dialog „Mit Claude erkennen“ für ein oder mehrere Spiele.
  * 1. Fotos und Auftrag über das Teilen-Menü an die Claude-App geben (oder kopieren).
@@ -743,7 +794,8 @@ export async function openRecognizeDialog(store, games) {
     if (blob) files.push(new File([blob], `spiel-${e.photo}.jpg`, { type: 'image/jpeg' }));
     else e.photo = null;
   }
-  const prompt = recognitionPrompt(entries);
+  // Ein Auftrag für alles: Erkennung, Cover, Einsatzkarte und politische Einordnung.
+  const prompt = recognitionPrompt(entries, fullExtra());
   const ids = batch.map((g) => g.id);
   const share = files.length ? canShareFiles(files) : typeof navigator.share === 'function';
   const canPaste = canReadClipboard();
@@ -773,7 +825,9 @@ export async function openRecognizeDialog(store, games) {
           <div class="btn-row">
             ${canPaste ? `<button type="button" class="btn btn-primary" data-r="paste">${icon('upload')}<span>Aus Zwischenablage übernehmen</span></button>` : ''}
             <button type="button" class="btn ${canPaste ? 'btn-ghost' : 'btn-primary'}" data-r="apply">${icon('check')}<span>Daten übernehmen</span></button>
+            ${FILE_BTN}
           </div>
+          ${FILE_HINT}
         </li>
       </ol>
       <details class="recog-prompt"><summary>Auftrag ansehen</summary><pre>${esc(prompt)}</pre></details>`,
@@ -781,8 +835,13 @@ export async function openRecognizeDialog(store, games) {
   hydrateCovers(dlg);
   const answer = dlg.querySelector('[data-r-answer]');
 
-  return new Promise((resolve) => {
+  const result = await new Promise((resolve) => {
     let applied = 0;
+    wireAnswerFile(dlg, answer, async () => {
+      applied = await applyRecognition(store, answer.value, ids);
+      dlg.close();
+      toast(`${plural(applied, 'Spiel', 'Spiele')} erkannt und eingetragen`);
+    });
     dlg.addEventListener('click', async (e) => {
       const el = e.target.closest('[data-r]');
       if (!el) return;
@@ -824,6 +883,8 @@ export async function openRecognizeDialog(store, games) {
     });
     dlg.addEventListener('close', () => resolve(applied));
   });
+  // Was Claude trotzdem ausgelassen hat, zeigt die Kartei mit „Alles ergänzen“ an (ein Auftrag für alles).
+  return result;
 }
 
 // ================================================================= Regalfoto
@@ -848,7 +909,7 @@ export async function applyShelf(store, raw) {
   const added = [];
   const known = [];
   const at = new Date().toISOString();
-  for (const { patch, seen, expansionsSeen, imageUrl } of items) {
+  for (const { patch, seen, expansionsSeen, politik } of items) {
     const same = findSameGame(store.list('games'), patch);
     if (same) {
       if (expansionsSeen.length) await store.update('games', same.id, { expansions: markOwned(same.expansions, expansionsSeen, 'claude') });
@@ -856,6 +917,8 @@ export async function applyShelf(store, raw) {
       continue;
     }
     resolveExpansions(null, patch);
+    const pol = politik ? readPolitik(politik) : undefined;
+    if (pol) patch.politik = pol;
     if (expansionsSeen.length) patch.expansions = markOwned(patch.expansions, expansionsSeen, 'claude');
     const game = await store.create('games', {
       mechanics: [], competences: [], tags: [], cover: false, ...patch,
@@ -869,9 +932,11 @@ export async function applyShelf(store, raw) {
     added[n] = store.get('games', game.id) || game;
   }
   if (added.length) await enqueueBgg(store, added, { force: true });
-  // Neue Spiele, zu denen Claude keine Bildadresse geliefert hat (holt fetchShelfCovers in einem zweiten Auftrag).
-  const noCover = added.map((g) => store.get('games', g.id)).filter((g) => g && !g.cover && needsImage(g)).map((g) => g.id);
-  return { added, known, check: added.filter((g) => g.check).length, unreadable, truncated, noCover };
+  // Neue Spiele, zu denen Claude keine Bildadresse geliefert hat, und was sonst noch fehlt (holt fillMissing).
+  const fresh = added.map((g) => store.get('games', g.id)).filter(Boolean);
+  const noCover = fresh.filter((g) => !g.cover && needsImage(g)).map((g) => g.id);
+  const incomplete = fresh.filter((g) => missingParts(g).some((p) => p !== 'bild')).map((g) => g.id);
+  return { added, known, check: added.filter((g) => g.check).length, unreadable, truncated, noCover, incomplete };
 }
 
 /** Kurze Rückmeldung nach dem Übernehmen eines Regalfotos. */
@@ -880,6 +945,7 @@ export function shelfSummary(r) {
   if (r.known.length) parts.push(`${r.known.length} schon vorhanden`);
   if (r.check) parts.push(`${r.check} bitte prüfen`);
   if (r.noCover?.length) parts.push(`${r.noCover.length} noch ohne Cover`);
+  if (r.incomplete?.length) parts.push(`${r.incomplete.length} noch ohne Einsatzkarte oder Einordnung`);
   if (r.unreadable) parts.push(`${plural(r.unreadable, 'Rücken', 'Rücken')} nicht lesbar`);
   if (r.truncated) parts.push('Antwort war abgeschnitten, bitte den Rest erneut anfragen');
   return parts.join(' · ');
@@ -899,48 +965,94 @@ export async function addShelfPhotos(store, fileList) {
     const answer = await recognizeShelf(b64);
     const r = await applyShelf(store, answer);
     toast(shelfSummary(r), r.check ? 'warning' : 'ok');
-    await fetchShelfCovers(store, r);
+    // Cover, Einsatzkarten und politische Einordnung laufen danach automatisch im Hintergrund.
+    await fillShelf(store, r);
     return r;
   }
   const r = await openShelfDialog(store, photos);
-  await fetchShelfCovers(store, r);
+  await fillShelf(store, r);
   return r;
 }
 
+/** Nach dem Regalfoto: was bei den neuen Spielen noch fehlt, in einem Rutsch nachholen. */
+export const fillShelf = (store, r) => fillMissing(store, (r?.added || []).map((g) => g.id));
+/** Früherer Name (bis 1.17.0). */
+export const fetchShelfCovers = fillShelf;
+
 /**
- * Cover für neue Spiele aus dem Regalfoto nachholen, zu denen Claude keine Bildadresse geliefert hat.
- * Beim Regal liest Claude viele Rücken auf einmal und lässt die Bildsuche oft aus. Ein zweiter, kurzer
- * Auftrag nur für die Bilder klappt zuverlässig: mit API-Schlüssel automatisch, sonst über die Claude-App.
+ * Holt für diese Spiele alles, was noch fehlt (Cover, Einsatzkarte, politische Einordnung), in einem Ablauf.
+ * Mit API-Schlüssel automatisch im Hintergrund, sonst ein einziger Text-Auftrag an die Claude-App
+ * (bei vielen Spielen geht es im selben Fenster mit den nächsten weiter).
  */
-export async function fetchShelfCovers(store, r) {
-  const without = () => (r?.noCover || []).filter((id) => { const g = store.get('games', id); return g && !g.cover && needsImage(g); });
-  // Mit BoardGameGeek-Schlüssel kommt das Bild oft schon vom Abgleich: kurz abwarten (höchstens 30 s).
-  for (let t = 0; hasBggToken() && t < 60 && without().some((id) => isBggQueued(id)); t += 1) await new Promise((res) => setTimeout(res, 500));
-  const ids = without();
-  if (!ids.length) return 0;
-  if (hasApiKey()) {
-    const batch = ids.slice(0, IMG_BATCH);
-    toast(`Claude sucht noch die Cover für ${plural(batch.length, 'Spiel', 'Spiele')} …`);
-    try {
-      const answer = await recognizeImages(batch.map((id) => store.get('games', id)));
-      const n = await applyRecognition(store, answer, batch, { strict: true });
-      toast(`Cover für ${plural(n, 'Spiel', 'Spiele')} übernommen`);
-      return n;
-    } catch (err) {
-      toast(`Cover konnten nicht geholt werden: ${err.message || 'unbekannter Fehler'}. In den Einstellungen unter „Verleih-Link“ geht es mit „Bilder über Claude ergänzen“.`, 'warning');
-      return 0;
-    }
-  }
-  return openImagesBatchDialog(store, {
-    prefer: ids,
-    intro: `${plural(ids.length, 'neues Spiel hat', 'neue Spiele haben')} noch kein Cover. Ein zweiter, kurzer Text-Auftrag an deine Claude-App holt die Bilder, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Du kannst das Fenster auch schließen und es später unter Einstellungen → „Verleih-Link“ mit „Bilder über Claude ergänzen“ nachholen.`,
+export async function fillMissing(store, ids = [], { quiet = false } = {}) {
+  const still = () => ids.filter((id) => needsKomplett(store.get('games', id)));
+  // Mit BoardGameGeek-Schlüssel kommt das Cover oft schon vom Abgleich: kurz abwarten (höchstens 30 s).
+  for (let t = 0; hasBggToken() && t < 60 && still().some((id) => isBggQueued(id)); t += 1) await new Promise((res) => setTimeout(res, 500));
+  const open = still();
+  if (!open.length) return 0;
+  if (hasApiKey()) return enqueueKomplett(store, open, { quiet });
+  const parts = [...new Set(open.flatMap((id) => missingParts(store.get('games', id))))].map(partLabel);
+  return openKomplettDialog(store, open, {
+    intro: `Bei ${plural(open.length, 'neuem Spiel', 'neuen Spielen')} fehlt noch: ${parts.join(', ')}. Claude hat es beim ersten Mal nicht mitgeliefert. Ein Text-Auftrag an deine Claude-App holt alles auf einmal, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Du kannst das Fenster auch schließen und es später in der Kartei mit „Alles ergänzen“ nachholen.`,
   });
+}
+
+// Warteschlange „Alles ergänzen“ über die Claude API: immer ein paar Spiele je Anfrage, nacheinander, ohne Klick.
+const kQueue = [];
+let kActive = false;
+let kDone = 0;
+let kRunning = [];
+export const isKomplettQueued = (id) => kQueue.includes(id) || kRunning.includes(id);
+
+/** Spiele für „Alles ergänzen“ über die Claude API einreihen. Liefert die Anzahl eingereihter Spiele. */
+export function enqueueKomplett(store, ids, { quiet = false } = {}) {
+  if (!hasApiKey()) return 0;
+  let n = 0;
+  for (const id of ids) {
+    if (kQueue.includes(id) || !needsKomplett(store.get('games', id))) continue;
+    kQueue.push(id);
+    n += 1;
+  }
+  if (n && !quiet) toast(`Claude ergänzt jetzt Cover, Einsatzkarte und politische Einordnung für ${plural(n, 'Spiel', 'Spiele')} … App bitte geöffnet lassen.`);
+  runKomplettQueue(store, quiet);
+  return n;
+}
+
+async function runKomplettQueue(store, quiet) {
+  if (kActive) return;
+  kActive = true;
+  kDone = 0;
+  try {
+    while (kQueue.length) {
+      const batch = kQueue.splice(0, KOMPLETT_API_BATCH).map((id) => store.get('games', id)).filter((g) => needsKomplett(g));
+      if (!batch.length) continue;
+      // Läuft für eines davon gerade noch die Erkennung oder der Abgleich, kurz warten (höchstens 30 s).
+      for (let t = 0; t < 60 && batch.some((g) => isQueued(g.id) || isBggQueued(g.id)); t += 1) await new Promise((res) => setTimeout(res, 500));
+      const ready = batch.map((g) => store.get('games', g.id)).filter((g) => needsKomplett(g));
+      if (!ready.length) continue;
+      kRunning = ready.map((g) => g.id);
+      try {
+        const answer = await recognizeKomplett(ready);
+        // Nur eine Antwort auf genau diesen Auftrag übernehmen, nie eine Erkennung, die Angaben überschreibt.
+        if (!isKomplettAnswer(answer)) throw new Error('Claude hat nicht im erwarteten Format geantwortet.');
+        kDone += await applyRecognition(store, answer, ready.map((g) => g.id), { strict: true });
+      } catch (err) {
+        if (err.fatal) { kQueue.splice(0); toast(err.message, 'danger'); break; }
+        toast(`Ergänzen hat für ${plural(ready.length, 'Spiel', 'Spiele')} nicht geklappt: ${err.message || 'unbekannter Fehler'}. „Alles ergänzen“ versucht es erneut.`, 'warning');
+      }
+    }
+  } finally {
+    kActive = false;
+    kRunning = [];
+  }
+  if (kDone && !quiet) toast(`Fertig: ${plural(kDone, 'Spiel', 'Spiele')} ergänzt`);
 }
 
 /** Dialog „Regalfoto erkennen“: Fotos und Auftrag an die Claude-App teilen, Antwort übernehmen. */
 function openShelfDialog(store, photos) {
   const files = photos.map((b, n) => new File([b], `regal-${n + 1}.jpg`, { type: 'image/jpeg' }));
-  const prompt = shelfPrompt(files.length);
+  // Ein Auftrag für alles: Rücken lesen, einordnen, Cover, Einsatzkarte und politische Einordnung.
+  const prompt = shelfPrompt(files.length, { extra: fullExtra() });
   const share = canShareFiles(files);
   const canPaste = canReadClipboard();
   const urls = photos.map((b) => URL.createObjectURL(b));
@@ -949,7 +1061,7 @@ function openShelfDialog(store, photos) {
     subtitle: plural(files.length, 'Foto', 'Fotos'),
     className: 'sheet-recognize sheet-shelf',
     bodyHTML: `
-      <p class="hint">Claude liest die Schachtelrücken und nimmt je Spiel das Grundspiel auf. Erweiterungen werden am Grundspiel abgehakt, Spiele aus der Kartei nicht doppelt angelegt. Das Titelbild kommt von BoardGameGeek.</p>
+      <p class="hint">Claude liest die Schachtelrücken und holt in einem Durchgang alles: Einordnung, Cover, Einsatzkarte und politische Einordnung. Erweiterungen werden am Grundspiel abgehakt, Spiele aus der Kartei nicht doppelt angelegt. Bei vielen Schachteln dauert das in Claude ein paar Minuten.</p>
       <ol class="recog-steps">
         <li>
           <h3>Foto und Auftrag an Claude geben</h3>
@@ -968,7 +1080,9 @@ function openShelfDialog(store, photos) {
           <div class="btn-row">
             ${canPaste ? `<button type="button" class="btn btn-primary" data-r="paste">${icon('upload')}<span>Aus Zwischenablage übernehmen</span></button>` : ''}
             <button type="button" class="btn ${canPaste ? 'btn-ghost' : 'btn-primary'}" data-r="apply">${icon('check')}<span>Spiele übernehmen</span></button>
+            ${FILE_BTN}
           </div>
+          ${FILE_HINT}
         </li>
       </ol>
       <details class="recog-prompt"><summary>Auftrag ansehen</summary><pre>${esc(prompt)}</pre></details>`,
@@ -982,6 +1096,7 @@ function openShelfDialog(store, photos) {
       dlg.close();
       toast(shelfSummary(result), result.check || result.truncated ? 'warning' : 'ok');
     };
+    wireAnswerFile(dlg, answer, apply);
     dlg.addEventListener('click', async (e) => {
       const el = e.target.closest('[data-r]');
       if (!el) return;
@@ -993,11 +1108,6 @@ function openShelfDialog(store, photos) {
           } catch (err) {
             if (err.name !== 'AbortError') toast('Teilen nicht möglich – bitte „Auftrag kopieren“ verwenden.', 'danger');
           }
-        }
-        if (el.dataset.r === 'auto') {
-          el.disabled = true;
-          toast('Claude arbeitet … das kann eine Minute dauern.');
-          try { answer.value = await cfg.auto(batch); applied = await apply(); } finally { el.disabled = false; }
         }
         if (el.dataset.r === 'copy') {
           if (await copyText(prompt)) toast('Auftrag kopiert – in Claude einfügen');
@@ -1020,26 +1130,40 @@ function openShelfDialog(store, photos) {
 
 /**
  * Sammel-Auftrag als Text an die eigene Claude-App (ohne Fotos, ohne Zusatzkosten) für bis zu `size` Spiele.
- * Claudes Antwort trägt nur den jeweiligen Teil ein und überschreibt sonst nichts.
- * cfg: { need (Filter), size, prompt (games → Text), title, intro, applyLabel, doneText (n, left) → Text, againLabel, noneText, prefer (Kennungen zuerst) }
+ * Claudes Antwort trägt nur den jeweiligen Teil ein und überschreibt sonst nichts. Sind danach noch Spiele offen,
+ * öffnet sich das Fenster gleich mit den nächsten (kein erneutes Suchen nach dem Knopf).
+ * cfg: { need (Filter), size, prompt (games → Text), title, intro, applyLabel, doneText (n, left) → Text, againLabel, noneText,
+ *        prefer (Kennungen zuerst), only (genau diese, auch wenn schon vorhanden), limit (nur diese Kennungen), auto (API),
+ *        continue (nach dem Übernehmen gleich mit den nächsten weiter) }
  */
-function openTextBatchDialog(store, cfg) {
+async function openTextBatchDialog(store, cfg) {
+  let total = 0;
+  for (let round = 1; ; round += 1) {
+    const r = await openTextBatchOnce(store, cfg, round);
+    total += r.n;
+    if (!r.next) return total;
+  }
+}
+
+function openTextBatchOnce(store, cfg, round = 1) {
   // only: genau die Spiele aus prefer (auch wenn sie den Teil schon haben, z. B. „neu erstellen“)
-  const missing = store.list('games').filter((g) => (cfg.only ? cfg.prefer.includes(g.id) : cfg.need(g)));
+  const pending = () => store.list('games').filter((g) => (cfg.only ? cfg.prefer.includes(g.id) : cfg.need(g) && (!cfg.limit || cfg.limit.includes(g.id))));
+  const missing = pending();
   // prefer: diese Spiele zuerst (z. B. die gerade vom Regalfoto übernommenen)
   if (cfg.prefer?.length) missing.sort((a, b) => Number(cfg.prefer.includes(b.id)) - Number(cfg.prefer.includes(a.id)));
   const batch = missing.slice(0, cfg.size);
-  if (!batch.length) { toast(cfg.noneText); return Promise.resolve(0); }
+  if (!batch.length) { if (round === 1) toast(cfg.noneText); return Promise.resolve({ n: 0, next: false }); }
   const prompt = cfg.prompt(batch);
   const ids = batch.map((g) => g.id);
   const share = typeof navigator.share === 'function';
   const canPaste = canReadClipboard();
+  const more = missing.length > batch.length;
   const dlg = openDialog({
     title: cfg.title,
-    subtitle: `${plural(batch.length, 'Spiel', 'Spiele')}${missing.length > batch.length ? ` (die ersten ${cfg.size} von ${missing.length})` : ''}`,
+    subtitle: `${plural(batch.length, 'Spiel', 'Spiele')}${more ? ` (${round > 1 ? 'die nächsten' : 'die ersten'} ${batch.length} von ${missing.length})` : ''}`,
     className: 'sheet-batch',
     bodyHTML: `
-      <p class="hint">${esc(cfg.intro)}</p>
+      <p class="hint">${esc(round > 1 ? `Weiter geht's: noch ${plural(missing.length, 'Spiel', 'Spiele')} offen. Gleicher Ablauf wie eben.` : cfg.intro)}</p>
       ${cfg.auto && hasApiKey() ? `<div class="btn-row"><button type="button" class="btn btn-primary" data-r="auto">${icon('sparkle')}<span>Automatisch über die Claude API</span></button></div>
       <p class="hint small">Oder ohne Zusatzkosten über deine Claude-App:</p>` : ''}
       <ol class="recog-steps">
@@ -1057,24 +1181,31 @@ function openTextBatchDialog(store, cfg) {
           <div class="btn-row">
             ${canPaste ? `<button type="button" class="btn btn-primary" data-r="paste">${icon('upload')}<span>Aus Zwischenablage übernehmen</span></button>` : ''}
             <button type="button" class="btn ${canPaste ? 'btn-ghost' : 'btn-primary'}" data-r="apply">${icon('check')}<span>${esc(cfg.applyLabel)}</span></button>
+            ${FILE_BTN}
           </div>
+          ${FILE_HINT}
         </li>
       </ol>
-      ${missing.length > batch.length ? `<p class="hint small">Danach diesen Knopf noch einmal tippen, dann kommen die nächsten Spiele dran.</p>` : ''}
+      ${more && !cfg.only && cfg.continue ? '<p class="hint small">Danach öffnet sich dieses Fenster gleich mit den nächsten Spielen. Schließen kannst du es jederzeit.</p>' : ''}
+      ${more && !cfg.only && !cfg.continue ? '<p class="hint small">Danach diesen Knopf noch einmal tippen, dann kommen die nächsten Spiele dran.</p>' : ''}
       <details class="recog-prompt"><summary>Auftrag ansehen</summary><pre>${esc(prompt)}</pre></details>`,
   });
   const answer = dlg.querySelector('[data-r-answer]');
+  let next = false;
   const apply = async () => {
     const info = {};
     const n = await applyRecognition(store, answer.value, ids, { strict: true, info });
-    const left = store.list('games').filter(cfg.need).length;
+    const left = cfg.only ? 0 : pending().length;
+    // Weiter mit den nächsten, wenn diese Runde etwas gebracht hat und noch Spiele offen sind.
+    next = !!cfg.continue && n > 0 && left > 0 && !cfg.only;
     dlg.close(); // zuerst schließen, sonst verschwindet der Hinweis mit dem Dialog
-    if (info.truncated) toast(`Die Antwort war abgeschnitten: ${plural(n, 'Spiel', 'Spiele')} übernommen, ${left} noch offen. Einfach „${cfg.againLabel}“ erneut tippen.`, 'warning');
+    if (info.truncated) toast(`Die Antwort war abgeschnitten: ${plural(n, 'Spiel', 'Spiele')} übernommen, ${left} noch offen.${next ? ' Weiter geht es mit den nächsten.' : ` Einfach „${cfg.againLabel}“ erneut tippen.`}`, 'warning');
     else toast(cfg.doneText(n, left));
     return n;
   };
   return new Promise((resolve) => {
     let applied = 0;
+    wireAnswerFile(dlg, answer, async () => { applied = await apply(); });
     dlg.addEventListener('click', async (e) => {
       const el = e.target.closest('[data-r]');
       if (!el) return;
@@ -1106,7 +1237,28 @@ function openTextBatchDialog(store, cfg) {
         toast(err.message || 'Das hat nicht geklappt.', 'danger');
       }
     });
-    dlg.addEventListener('close', () => resolve(applied));
+    dlg.addEventListener('close', () => resolve({ n: applied, next }));
+  });
+}
+
+/**
+ * „Alles ergänzen“: Cover, Einsatzkarte und politische Einordnung in einem Auftrag, je Spiel nur, was fehlt.
+ * ids = nur diese Spiele (z. B. die neuen vom Regalfoto). Mit API-Schlüssel läuft es ohne Dialog im Hintergrund.
+ */
+export function openKomplettDialog(store, ids = null, extra = {}) {
+  if (hasApiKey() && !extra.dialog) {
+    const list = (ids || store.list('games').map((g) => g.id)).filter((id) => needsKomplett(store.get('games', id)));
+    if (!list.length) { toast('Alle Spiele sind schon vollständig.'); return Promise.resolve(0); }
+    return Promise.resolve(enqueueKomplett(store, list));
+  }
+  return openTextBatchDialog(store, {
+    need: needsKomplett, size: KOMPLETT_BATCH, prompt: komplettPrompt, continue: true,
+    ...(ids ? { prefer: ids, limit: ids } : {}),
+    title: 'Alles ergänzen', againLabel: 'Alles ergänzen', applyLabel: 'Alles übernehmen',
+    intro: 'Claude holt für jedes Spiel in einem Durchgang, was noch fehlt: Cover, Einsatzkarte (mit Varianten und Barrierefreiheit) und die ehrliche politische Einordnung mit Debriefing. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Selbst Angepasstes bleibt.',
+    noneText: 'Alle Spiele sind schon vollständig.',
+    doneText: (n, left) => `${plural(n, 'Spiel', 'Spiele')} ergänzt${left ? ` – noch ${left} offen` : ' – alles vollständig'}`,
+    ...extra,
   });
 }
 
@@ -1152,7 +1304,7 @@ export const openTextsBatchDialog = (store) => openTextBatchDialog(store, {
  * ids = nur diese Spiele (z. B. aus der Detailansicht); dann auch neu erstellen, wenn schon eine da ist.
  */
 export const openEinsatzBatchDialog = (store, ids = null) => openTextBatchDialog(store, {
-  need: needsEinsatz, size: ids ? ids.length : EINSATZ_BATCH, prompt: einsatzPrompt, auto: recognizeEinsatz,
+  need: needsEinsatz, size: ids ? ids.length : EINSATZ_BATCH, prompt: einsatzPrompt, auto: recognizeEinsatz, continue: true,
   ...(ids ? { prefer: ids, only: true } : {}),
   title: ids?.length === 1 ? 'Einsatzkarte erstellen' : 'Einsatzkarten ergänzen', againLabel: 'Einsatzkarten ergänzen', applyLabel: 'Einsatzkarten übernehmen',
   intro: 'Claude schreibt zu jedem Spiel die Einsatzkarte: kurz erklärt, Rolle der Anleitung, Stolpersteine, Reflexionsfragen, Varianten (Einstieg, Original, Profi, Kooperativ), Hinweise zur Barrierefreiheit und den Schachtelinhalt zum Prüfen beim Verleih. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten. Du kannst alles danach anpassen.',
@@ -1165,7 +1317,7 @@ export const openEinsatzBatchDialog = (store, ids = null) => openTextBatchDialog
  * ids = nur diese Spiele (z. B. aus der Detailansicht); dann auch neu prüfen, wenn schon eine Einordnung da ist.
  */
 export const openPolitikBatchDialog = (store, ids = null) => openTextBatchDialog(store, {
-  need: needsPolitik, size: ids ? ids.length : POL_BATCH, prompt: politikPrompt,
+  need: needsPolitik, size: ids ? ids.length : POL_BATCH, prompt: politikPrompt, continue: true,
   ...(ids ? { prefer: ids, only: true } : {}),
   title: ids?.length === 1 ? 'Für politische Bildung prüfen' : 'Für politische Bildung prüfen', againLabel: 'Für politische Bildung prüfen', applyLabel: 'Einordnung übernehmen',
   intro: 'Claude prüft ehrlich, ob ein Spiel eine gesellschaftliche Frage wirklich erfahrbar macht: gut, bedingt oder nicht geeignet, mit Begründung. Nur geeignete Spiele bekommen eine politische Einsatzkarte mit Debriefing (Erleben, Analysieren, Übertragen, Urteilen), Kontroversen und Regel-Interventionen. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten.',
@@ -1214,6 +1366,13 @@ export async function importKartei(store, file) {
   // Antwort-Datei von Claude (z. B. Einsatzkarten für die ganze Kartei): wie „Antwort übernehmen“, nur über die Kennung.
   if (looksLikeAnswer(raw) && !/"app"\s*:\s*"leeway-/.test(raw.slice(0, 200))) {
     if (isUnitAnswer(raw)) { await addUnitFromAnswer(store, raw); return 1; }
+    // Antwort-Datei auf ein Regalfoto: Spiele anlegen, Fehlendes danach in einem Rutsch nachholen.
+    if (isShelfAnswer(raw)) {
+      const r = await applyShelf(store, raw);
+      toast(shelfSummary(r), r.check || r.truncated ? 'warning' : 'ok');
+      fillShelf(store, r);
+      return r.added.length;
+    }
     const ids = store.list('games').map((g) => g.id);
     return applyRecognition(store, raw, ids, { strict: true });
   }

@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## 1.18.0 – 04.12.2026
+**Ein Regalfoto, alles drin.**
+
+- Das Regalfoto holt jetzt in **einem** Auftrag an Claude alles: Spiele erkennen und einordnen, Cover, Einsatzkarte (mit Varianten und Barrierefreiheit) und die ehrliche politische Einordnung mit Debriefing. Kein Nachladen von Covern, Einsatzkarten oder politischer Prüfung mehr von Hand
+- Dasselbe beim Fotografieren einzelner Spiele, über die Claude-App und über die Claude API
+- Lässt Claude bei vielen Schachteln etwas aus, kommt direkt danach **ein** Ergänzungs-Auftrag nur für genau diese Spiele und nur für das, was fehlt. Mit API-Schlüssel läuft das automatisch im Hintergrund, ohne Klick
+- Neu in der Kartei: **„Alles ergänzen“** für vorhandene Spiele. Ein Hinweis zeigt, bei wie vielen Spielen noch Cover, Einsatzkarte oder politische Einordnung fehlen
+- Keine 4er-Schritte mehr: je Runde 8 Spiele, und das Fenster öffnet sich nach dem Übernehmen gleich mit den nächsten, bis alles da ist (oder du es schließt)
+- Lange Antworten kann Claude als Datei liefern: „Antwort-Datei wählen“ in jedem Claude-Fenster übernimmt sie. Auch eine Regal-Antwort als Datei geht jetzt über „Kartei einspielen“
+- Selbst angepasste Einsatzkarten und Einordnungen bleiben wie immer unangetastet
+
 ## 1.17.0 – 03.12.2026
 **Perspektive Politische Bildung.**
 
