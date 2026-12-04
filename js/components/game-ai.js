@@ -11,6 +11,8 @@
  * Die Anfragen gehen direkt vom Browser an api.anthropic.com.
  */
 import { autoPrompt, parseRecognition, shelfPrompt, imagesPrompt, einsatzPrompt } from './game-data.js';
+import { readPolitik } from './politik-data.js';
+import { fullExtra, komplettPrompt } from './komplett.js';
 
 const API_URL = 'https://api.anthropic.com/v1/messages';
 export const MODEL = 'claude-opus-5-5';
@@ -96,10 +98,13 @@ async function askWithSearch(content, { maxTokens = 16000, searches = 6, fetches
 export async function recognizeGame(game, imageBase64) {
   const content = [];
   if (imageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageBase64 } });
-  content.push({ type: 'text', text: autoPrompt(game, !!imageBase64) });
-  const answer = await askWithSearch(content);
+  // Einsatzkarte und politische Einordnung kommen gleich mit, dann ist nach einer Anfrage alles da.
+  content.push({ type: 'text', text: autoPrompt(game, !!imageBase64, fullExtra({ file: false })) });
+  const answer = await askWithSearch(content, { maxTokens: 24000 });
   try {
-    return parseRecognition(answer, [game.id])[0].patch;
+    const [r] = parseRecognition(answer, [game.id]);
+    const politik = r.politik ? readPolitik(r.politik) : undefined;
+    return politik ? { ...r.patch, politik } : r.patch;
   } catch (err) {
     throw new RecognitionError(`Claude hat keine verwertbaren Angaben geliefert. ${err.message}`);
   }
@@ -120,4 +125,10 @@ export async function recognizeEinsatz(games) {
 /** Sucht Schachtelbilder für mehrere Spiele (Text-Auftrag „bilder“). Liefert Claudes Antwort als Text (für applyRecognition). */
 export async function recognizeImages(games) {
   return askWithSearch([{ type: 'text', text: imagesPrompt(games) }], { maxTokens: 8000, searches: 10, fetches: Math.min(20, games.length + 2) });
+}
+
+/** Ergänzt Cover, Einsatzkarte und politische Einordnung für wenige Spiele (Text-Auftrag „komplett“). */
+export async function recognizeKomplett(games) {
+  return askWithSearch([{ type: 'text', text: komplettPrompt(games, { file: false }) }],
+    { maxTokens: 32000, searches: 4 + 2 * games.length, fetches: 2 + games.length });
 }

@@ -280,7 +280,7 @@ export function barrierFits(g, id) {
 }
 export const hasEinsatz = (g) => !!g.einsatz && !!(g.einsatz.kurz || (g.einsatz.varianten || []).length || Object.keys(g.einsatz.barriere || {}).length);
 
-const EINSATZ_RULES = `- einsatz: die Einsatzkarte für die pädagogische Arbeit, alles auf Deutsch, kurz und praktisch:
+export const EINSATZ_RULES = `- einsatz: die Einsatzkarte für die pädagogische Arbeit, alles auf Deutsch, kurz und praktisch:
   - kurz: 1 bis 2 Sätze, wie das Spiel geht, so dass man es sofort erklären kann
   - rolle: Rolle der Anleitung (mitspielen, beobachten, Schiedsrichter …), 1 bis 2 Sätze
   - stolpersteine: typische Schwierigkeiten in Gruppen, 1 bis 2 Sätze
@@ -290,12 +290,15 @@ const EINSATZ_RULES = `- einsatz: die Einsatzkarte für die pädagogische Arbeit
   - anpassung: 1 bis 2 konkrete Tipps, wie man Hürden senkt (z. B. Symbolkarten statt Text, Sanduhr weglassen, größere Marker)
   - material: der Inhalt der Schachtel zum Prüfen bei Ausgabe und Rückgabe, je Teil mit Anzahl (text) und optional Aufteilung (detail), z. B. {"text": "56 Fruchtkarten", "detail": "je 14 Erdbeeren, Bananen, Limetten, Pflaumen"}. Möglichst nach Spielregel oder BoardGameGeek, sonst weglassen`;
 
-const EINSATZ_ITEM = `"einsatz": {"kurz": "…", "rolle": "…", "stolpersteine": "…", "fragen": ["…"],
+export const EINSATZ_ITEM = `"einsatz": {"kurz": "…", "rolle": "…", "stolpersteine": "…", "fragen": ["…"],
      "varianten": [{"stufe": "einstieg", "text": "…", "ziel": "…", "minuten": 10}],
      "barriere": {"lesen": {"stufe": "gut", "text": "…"}},
      "anpassung": "…", "material": [{"text": "…", "detail": "…"}]}`;
 
-export const EINSATZ_BATCH = 4; // so viele Spiele je Sammel-Auftrag (die Antwort ist lang)
+/** Bitte an Claude, eine lange Antwort als Datei zu liefern (in der App über „Antwort-Datei wählen“). */
+export const FILE_TAIL = `Bei mehr als 4 Spielen: Wenn du Dateien erstellen kannst, liefere das JSON als Datei „spielekompass-antwort.json“ zum Herunterladen, sonst als Codeblock. Wird die Antwort zu lang, höre nach dem letzten vollständigen Spiel auf und schreibe ganz oben "abgeschnitten": true dazu.`;
+
+export const EINSATZ_BATCH = 8; // so viele Spiele je Sammel-Auftrag (danach geht es im selben Ablauf mit den nächsten weiter)
 /** Spiele ohne Einsatzkarte. */
 export const needsEinsatz = (g) => !g.sample && !!g.title && g.title !== NEW_TITLE && !hasEinsatz(g);
 
@@ -314,7 +317,7 @@ Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text
   {"kennung": "…", ${EINSATZ_ITEM}}
 ]}
 \`\`\`
-Kennst du ein Spiel nicht sicher, lass es weg. Erfinde nichts.`;
+Kennst du ein Spiel nicht sicher, lass es weg. Erfinde nichts.${games.length > 4 ? `\n${FILE_TAIL}` : ''}`;
 }
 
 /** Liest die Einsatzkarte aus Claudes Antwort. Liefert undefined, wenn nichts Brauchbares drinsteht. */
@@ -416,7 +419,7 @@ const DURATION_RULE = 'wie lange eine Partie mit 4 Personen, die die Regeln scho
 const EXPLAIN_RULE = 'wie viele Minuten das Erklären der Regeln für Neue etwa dauert';
 
 /** Bildadresse ohne API: Claude liest sie von der Seite des Spiels bei BoardGameGeek ab (og:image). */
-const IMAGE_RULE = 'direkte Adresse eines Bildes der Schachtel-Vorderseite, per Websuche bzw. Öffnen der Seite gefunden. Am liebsten von BoardGameGeek: Seite des Spiels öffnen (https://boardgamegeek.com/boardgame/<bgg_id>) und die Bildadresse aus der Vorschau der Seite nehmen (Meta-Angabe og:image, beginnt mit https://cf.geekdo-images.com/). Sonst ein Schachtelbild von einer frei zugänglichen Seite (Verlag, Wikipedia/Wikimedia Commons, Händler). Lässt sich die Seite nicht öffnen, nimm die Bildadresse aus den Ergebnissen einer Websuche (z. B. „<Titel> boardgamegeek“ oder „<Titel> Spiel Schachtel“). Nur https, die Adresse des Bildes selbst (keine Seite), nur eine Adresse, die du wirklich gelesen hast, nichts zusammensetzen; sonst weglassen';
+export const IMAGE_RULE = 'direkte Adresse eines Bildes der Schachtel-Vorderseite, per Websuche bzw. Öffnen der Seite gefunden. Am liebsten von BoardGameGeek: Seite des Spiels öffnen (https://boardgamegeek.com/boardgame/<bgg_id>) und die Bildadresse aus der Vorschau der Seite nehmen (Meta-Angabe og:image, beginnt mit https://cf.geekdo-images.com/). Sonst ein Schachtelbild von einer frei zugänglichen Seite (Verlag, Wikipedia/Wikimedia Commons, Händler). Lässt sich die Seite nicht öffnen, nimm die Bildadresse aus den Ergebnissen einer Websuche (z. B. „<Titel> boardgamegeek“ oder „<Titel> Spiel Schachtel“). Nur https, die Adresse des Bildes selbst (keine Seite), nur eine Adresse, die du wirklich gelesen hast, nichts zusammensetzen; sonst weglassen';
 
 const VOCAB = () => `- kategorie: genau einer dieser Werte: ${CATEGORIES.map((c) => `${c.id} (${c.label})`).join(', ')}
 - mechaniken: die prägenden, höchstens 5, nur aus dieser Liste: ${MECHANICS.map((m) => m.id).join(', ')}
@@ -446,7 +449,7 @@ const ANSWER_ITEM = `{"kennung": "…", "titel": "…", "verlag": "…", "jahr":
  * Auftrag für die Übergabe von Hand (Teilen-Menü), auch für mehrere Spiele.
  * entries = [{ game, photo: Nummer | null }]
  */
-export function recognitionPrompt(entries) {
+export function recognitionPrompt(entries, extra = null) {
   const list = entries.map(({ game, photo }) => {
     const known = game.title && game.title !== NEW_TITLE ? `, bisher eingetragen: „${game.title}“` : '';
     return `- Kennung ${game.id}: ${photo ? `Foto ${photo}` : 'kein Foto'}${known}`;
@@ -459,20 +462,20 @@ ${many ? `Es geht um ${entries.length} Spiele. Die Fotos sind in dieser Reihenfo
 ${list}
 
 Erkenne jedes Spiel anhand der Schachtel bzw. des Titels. Nimm Spieleranzahl, Spieldauer, Alter und Komplexität möglichst von BoardGameGeek, sonst von der Schachtel. Wichtig ist vor allem die Nummer des Spiels bei BoardGameGeek (bgg_id). Ordne dann ein:
-${VOCAB()}${many ? '' : `\n${EINSATZ_RULES}`}${photos ? `
+${VOCAB()}${extra ? `\n${extra.rules}` : many ? '' : `\n${EINSATZ_RULES}`}${photos ? `
 - zuschnitt (nur bei Spielen mit Foto): der Bereich des Fotos, in dem die Vorderseite der Schachtel liegt, als Anteile des ganzen Bildes von 0 bis 1 (x und y = linke obere Ecke, breite, hoehe). Möglichst eng an die Kanten der Schachtel.` : ''}
 
 Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
 \`\`\`json
 {"${ANSWER_MARK}": 1, "spiele": [
-  ${ANSWER_ITEM.replace('ZUSCHNITT', many ? crop : `${crop},\n   ${EINSATZ_ITEM}`)}
+  ${ANSWER_ITEM.replace('ZUSCHNITT', extra ? `${crop},\n   ${extra.item}` : many ? crop : `${crop},\n   ${EINSATZ_ITEM}`)}
 ]}
 \`\`\`
-Unbekannte Werte lässt du weg oder setzt null. Erfinde nichts.`;
+Unbekannte Werte lässt du weg oder setzt null. Erfinde nichts.${extra?.tail ? `\n${extra.tail}` : ''}`;
 }
 
 /** Auftrag für die automatische Erkennung über die Claude API (ein Spiel, mit Websuche). */
-export function autoPrompt(game, hasPhoto) {
+export function autoPrompt(game, hasPhoto, extra = null) {
   const known = game.title && game.title !== NEW_TITLE ? game.title : '';
   const what = hasPhoto
     ? `Auf dem Foto ist ein Gesellschaftsspiel zu sehen, meist die Schachtel${known ? ` (bisher eingetragen als „${known}“)` : ''}. Erkenne das Spiel.`
@@ -491,13 +494,13 @@ Ordne dann ein:
 ${VOCAB()}
 - komplexitaet: BoardGameGeek-Weight als Zahl
 - quellen: die Adressen, die du genutzt hast
-${EINSATZ_RULES}${hasPhoto ? `
+${extra ? extra.rules : EINSATZ_RULES}${hasPhoto ? `
 - zuschnitt: der Bereich des Fotos, in dem die Vorderseite der Schachtel liegt, als Anteile des ganzen Bildes von 0 bis 1 (x und y = linke obere Ecke, breite, hoehe). Möglichst eng an die Kanten der Schachtel.` : ''}
 
 Antworte am Ende mit genau einem JSON-Codeblock in diesem Format:
 \`\`\`json
 {"${ANSWER_MARK}": 1, "spiele": [
-  ${ANSWER_ITEM.replace('"kennung": "…"', `"kennung": "${game.id}"`).replace('ZUSCHNITT', `${crop},\n   ${EINSATZ_ITEM}`)}
+  ${ANSWER_ITEM.replace('"kennung": "…"', `"kennung": "${game.id}"`).replace('ZUSCHNITT', `${crop},\n   ${extra ? extra.item : EINSATZ_ITEM}`)}
 ]}
 \`\`\`
 Unbekannte Werte lässt du weg oder setzt null. Erfinde nichts.`;
@@ -841,7 +844,8 @@ export function parseRecognition(raw, ids, { strict = false } = {}) {
       result.push({ id, patch, onlyExpansions: true });
       return;
     }
-    result.push({ id, patch: itemPatch(it) });
+    // politik: rohe Angabe, gelesen wird sie in game-ui.js (politik-data.js hängt von dieser Datei ab).
+    result.push({ id, patch: itemPatch(it), politik: it.politik });
   });
   if (!result.length) throw new Error('Die Antwort passt zu keinem der Spiele. Bitte den Auftrag aus diesem Spielekompass verwenden.');
   if (data?.abgeschnitten) result.truncated = true;
@@ -855,7 +859,7 @@ export const SHELF_MAX = 4; // so viele Regalfotos gehen höchstens auf einmal a
  * Auftrag für ein oder mehrere Regalfotos, auf denen nur die Seiten (Rücken) der Schachteln zu sehen sind.
  * Claude liest die Titel, ersetzt Erweiterungen durch ihr Grundspiel und liefert je Grundspiel einen Eintrag.
  */
-export function shelfPrompt(photos = 1, { search = false } = {}) {
+export function shelfPrompt(photos = 1, { search = false, extra = null } = {}) {
   return `Du hilfst mir, meine Spielesammlung (Gesellschaftsspiele) für die pädagogische Arbeit zu katalogisieren.
 ${photos > 1 ? `Auf den ${photos} Fotos` : 'Auf dem Foto'} steht ein Regal mit Spieleschachteln. Meist sieht man nur die schmalen Seiten (Rücken) der Schachteln.
 
@@ -868,16 +872,16 @@ So gehst du vor:
 6. Titelbild: Wenn alle Rücken gelesen sind, gehe die Grundspiele einzeln durch und suche zu jedem das Bild für bild_url. Das ist wichtig, ohne bild_url zeigt meine App kein Cover. bild_url (vom Grundspiel): ${IMAGE_RULE}.
 
 Ordne jedes Grundspiel ein:
-${VOCAB()}
+${VOCAB()}${extra ? `\n${extra.rules}` : ''}
 
 Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text:
 \`\`\`json
 {"${ANSWER_MARK}": 1, "auftrag": "regal", "unlesbar": 0, "spiele": [
   ${ANSWER_ITEM.replace('"kennung": "…", ', '').replace('ZUSCHNITT', `,
-   "gelesen": "Text auf dem Schachtelrücken", "erweiterungen_im_regal": [{"name": "…", "bgg_id": 123456}]`)}
+   "gelesen": "Text auf dem Schachtelrücken", "erweiterungen_im_regal": [{"name": "…", "bgg_id": 123456}]${extra ? `,\n   ${extra.item}` : ''}`)}
 ]}
 \`\`\`
-Unbekannte Werte lässt du weg oder setzt null. Schreibe Sonderzeichen wie & direkt, nicht als HTML (&amp;).`;
+Unbekannte Werte lässt du weg oder setzt null. Schreibe Sonderzeichen wie & direkt, nicht als HTML (&amp;).${extra?.tail ? `\n${extra.tail}` : ''}`;
 }
 
 /** Ist das eine Antwort auf ein Regalfoto? */
@@ -938,7 +942,7 @@ export function parseShelf(raw) {
       prev.expansionsSeen.push(...expansionsSeen);
       continue;
     }
-    items.push({ patch, seen: text(it.gelesen, 200) || '', expansionsSeen, imageUrl: cleanWebImageUrl(it.bild_url) });
+    items.push({ patch, seen: text(it.gelesen, 200) || '', expansionsSeen, imageUrl: cleanWebImageUrl(it.bild_url), politik: it.politik });
   }
   if (!items.length) throw new Error('In der Antwort sind keine Spiele aus dem Regal enthalten.');
   return { items, unreadable: toInt(data?.unlesbar, 0, 999) || 0, truncated: !!data?.abgeschnitten };

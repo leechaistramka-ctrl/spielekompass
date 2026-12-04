@@ -11,9 +11,10 @@ import {
 import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
-  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openEinsatzBatchDialog, addShelfPhotos, shelfSummary, fetchShelfCovers,
-  openPolitikBatchDialog,
+  enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openEinsatzBatchDialog, addShelfPhotos, shelfSummary, fillShelf, openKomplettDialog,
+  openPolitikBatchDialog, isKomplettQueued,
 } from '../components/game-ui.js';
+import { needsKomplett, missingParts, partLabel, KOMPLETT_BATCH } from '../components/komplett.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
 import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, keepFolds, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
@@ -355,15 +356,17 @@ function openBarHTML(games) {
       </div>
     </section>`);
   }
-  const noEinsatz = games.filter((g) => !isBusy(g) && isRecognized(g) && needsEinsatz(g));
-  if (noEinsatz.length) {
-    parts.push(`<section class="dev-bar einsatz-bar" aria-label="Spiele ohne Einsatzkarte" data-einsatz-bar>
+  // Alles, was Claude noch ergänzen kann (Cover, Einsatzkarte, politische Einordnung), in einem Auftrag.
+  const incomplete = games.filter((g) => !isBusy(g) && isRecognized(g) && needsKomplett(g) && !isKomplettQueued(g.id));
+  if (incomplete.length) {
+    const what = [...new Set(incomplete.flatMap(missingParts))].map(partLabel);
+    parts.push(`<section class="dev-bar einsatz-bar" aria-label="Unvollständige Spiele" data-komplett-bar>
       <div class="dev-bar-text">
-        <strong>Bei ${esc(plural(noEinsatz.length, 'Spiel', 'Spielen'))} fehlt noch die Einsatzkarte</strong>
-        <span class="small muted">Claude schreibt Einsatzkarte, Varianten, Hinweise zur Barrierefreiheit und den Schachtelinhalt, für bis zu ${EINSATZ_BATCH} Spiele auf einmal${hasApiKey() ? '' : ', ohne Fotos und ohne Zusatzkosten'}.</span>
+        <strong>Bei ${esc(plural(incomplete.length, 'Spiel', 'Spielen'))} fehlt noch etwas: ${esc(what.join(', '))}</strong>
+        <span class="small muted">${hasApiKey() ? 'Claude holt alles auf einmal im Hintergrund, ohne weitere Klicks.' : `Ein Auftrag an deine Claude-App holt alles auf einmal, ohne Fotos und ohne Zusatzkosten. Je Runde ${KOMPLETT_BATCH} Spiele, danach geht es im selben Fenster weiter.`}</span>
       </div>
       <div class="dev-bar-actions">
-        <button type="button" class="btn btn-ghost" data-g="einsatz-batch">${icon('sparkle')}<span>Einsatzkarten ergänzen</span></button>
+        <button type="button" class="btn btn-ghost" data-g="komplett">${icon('sparkle')}<span>Alles ergänzen</span></button>
       </div>
     </section>`);
   }
@@ -778,7 +781,7 @@ function renderList(root, store) {
         const n = await applyFromClipboard(store);
         if (n?.shelf) {
           toast(shelfSummary(n.shelf), n.shelf.check ? 'warning' : 'ok');
-          await fetchShelfCovers(store, n.shelf);
+          await fillShelf(store, n.shelf);
         } else if (n?.unit) {
           toast(`Einheit „${n.unit.title}“ angelegt`);
           navigate('einheiten/' + n.unit.id);
@@ -789,6 +792,7 @@ function renderList(root, store) {
     }
     if (a === 'exp-batch') await openExpansionsBatchDialog(store);
     if (a === 'einsatz-batch') await openEinsatzBatchDialog(store);
+    if (a === 'komplett') await openKomplettDialog(store);
     if (a === 'tonight') openTonightDialog(store);
     if (a === 'loan-back') { const g = store.get('games', el.dataset.id); if (g) await openReturnDialog(store, g); }
     if (a === 'loan-later') {

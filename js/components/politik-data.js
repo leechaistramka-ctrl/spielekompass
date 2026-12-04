@@ -21,7 +21,7 @@
  *   schritte: [{ minuten, titel, text, gameId, intervention }], material, createdAt, updatedAt }
  */
 import { norm } from '../core/utils.js';
-import { ANSWER_MARK, NEW_TITLE, extractJSON, text, toInt } from './game-data.js';
+import { ANSWER_MARK, NEW_TITLE, FILE_TAIL, extractJSON, text, toInt } from './game-data.js';
 
 // ---------------------------------------------------------------- Begriffe
 export const EIGNUNG = [
@@ -82,7 +82,7 @@ export const polSuitable = (g) => polChecked(g) && g.politik.eignung !== 'nicht'
 export const hasPolCard = (g) => polSuitable(g) && !!(g.politik.kern || STEPS.some((s) => (g.politik.debriefing?.[s.id] || []).length));
 /** Spiele, die Claude noch prüfen soll. */
 export const needsPolitik = (g) => !g.sample && !!g.title && g.title !== NEW_TITLE && !polChecked(g);
-export const POL_BATCH = 4; // so viele Spiele je Sammel-Auftrag (die Antwort ist lang)
+export const POL_BATCH = 8; // so viele Spiele je Sammel-Auftrag (danach geht es im selben Ablauf mit den nächsten weiter)
 
 // ---------------------------------------------------------------- Filtern
 export const emptyPolFilter = () => ({ eignung: [], dimensionen: [], themen: [], modi: [], kontrovers: [], settings: [] });
@@ -137,7 +137,7 @@ Nur bei gut oder bedingt außerdem:
 - leitung: Rolle der Leitung: Wer Regeln setzt, übt Macht aus. 1 bis 2 Sätze
 - anknuepfung: Bezug zu Lehrplan Oberstufe (Politik/Sozialkunde) und Jugendarbeit, 1 bis 2 Sätze`;
 
-const POL_ITEM = `"politik": {"eignung": "gut", "begruendung": "…", "dimensionen": ["politics"], "themen": ["ungleichheit"], "modi": ["abstimmung"],
+export const POL_ITEM = `"politik": {"eignung": "gut", "begruendung": "…", "dimensionen": ["politics"], "themen": ["ungleichheit"], "modi": ["abstimmung"],
      "kontrovers": "hoch", "settings": ["unterricht90"], "alter": "ab 14 J.", "kern": "…", "lernziel": "…",
      "debriefing": {"erleben": [{"frage": "…", "ziel": "…"}], "analysieren": [{"frage": "…", "ziel": "…"}], "uebertragen": [{"frage": "…", "ziel": "…"}], "urteilen": [{"frage": "…", "ziel": "…"}]},
      "nachfrage": "…", "kontroversen": "…", "interventionen": [{"titel": "…", "text": "…"}], "leitung": "…", "anknuepfung": "…"}`;
@@ -158,7 +158,7 @@ Antworte nur mit einem JSON-Codeblock in genau diesem Format, ohne weiteren Text
   {"kennung": "…", "politik": {"eignung": "nicht", "begruendung": "…"}}
 ]}
 \`\`\`
-Kennst du ein Spiel nicht sicher, lass es weg. Erfinde nichts.`;
+Kennst du ein Spiel nicht sicher, lass es weg. Erfinde nichts.${games.length > 4 ? `\n${FILE_TAIL}` : ''}`;
 }
 
 // ---------------------------------------------------------------- Antwort lesen
