@@ -88,14 +88,17 @@ function render() {
   }
   const routeKey = `${route.module}/${route.params.join('/')}`;
   const routeChanged = routeKey !== lastRouteKey;
+  const from = lastRouteKey;
   lastRouteKey = routeKey;
 
+  // Zusätze eines Moduls außerhalb der Ansicht (z. B. die A–Z-Leiste) gehören nur zu ihm.
+  document.querySelectorAll('[data-route-extra]').forEach((el) => el.remove());
   const root = document.createElement('div');
   root.className = `view view-${mod.id}${routeChanged ? ' view-enter' : ''}`;
   $('#view').replaceChildren(root);
   current = { mod, root, key: routeKey };
   try {
-    mod.render(root, { store, params: route.params, navigate });
+    mod.render(root, { store, params: route.params, navigate, from });
   } catch (err) {
     console.error(err);
     root.innerHTML = `<div class="empty"><h3>Dieses Modul konnte nicht angezeigt werden.</h3><p>${esc(err.message)}</p></div>`;
@@ -104,7 +107,9 @@ function render() {
   document.body.dataset.module = mod.id;
   document.title = `${mod.title} · ${APP.name}`;
   if (routeChanged) {
-    window.scrollTo(0, 0);
+    // Ein Modul kann selbst eine Stelle anspringen (z. B. die Kartei beim Zurückkommen aus einem Spiel).
+    if (typeof root.__restoreScroll === 'function') root.__restoreScroll();
+    else window.scrollTo(0, 0);
     $('#view').focus({ preventScroll: true });
   }
 }
