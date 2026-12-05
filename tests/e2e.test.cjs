@@ -750,6 +750,72 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       await gp.selectOption('[data-g="sort"]', 'az');
     });
 
+    await test('Spiele: zurück aus einem Spiel an derselben Stelle; A–Z-Leiste springt, nur bei A–Z', async () => {
+      // Genug Spiele, damit die Liste scrollt und die Leiste erscheint (Ä zählt zu A, Ziffern zu #).
+      const extra = ['7 Wonders', 'Ärger im Spiel', 'Bohnanza', 'Dixit', 'Echo', 'Fabelsaft', 'Hanabi', 'Istanbul', 'Jaipur', 'Kingdomino', 'Lama', 'Mysterium', 'Nmbr 9', 'Qwixx', 'Ricochet Robots', 'Splendor', 'Tichu', 'Uno', 'Wavelength', 'Xi', 'Zug um Zug'];
+      const added = await gp.evaluate((ts) => Promise.all(ts.map((title) => window.__leeway.store.create('games', { title, mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'open' } }).id)), extra);
+      await gp.setViewportSize({ width: 390, height: 844 });
+      await gp.goto(BASE + '#/games');
+      await gp.waitForSelector('.game-card');
+      assert(await gp.isVisible('.az-bar'), 'A–Z-Leiste fehlt bei Sortierung A–Z');
+      assert((await gp.textContent('.az-bar')).replace(/\s/g, '').startsWith('#AB'), 'Leiste beginnt nicht mit #, A, B');
+      assert(await gp.evaluate(() => [...document.querySelectorAll('.game-card[data-az="A"]')].some((c) => c.textContent.includes('Ärger'))), 'Ä nicht unter A');
+      // Buchstabe antippen → erste Kachel mit dem Buchstaben steht oben
+      const jump = async (letter, expect = letter) => {
+        const box = await gp.locator(`.az-bar [data-az-letter="${letter}"]`).boundingBox();
+        await gp.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await gp.waitForTimeout(100);
+        return gp.evaluate((l) => Math.round(document.querySelector(`.game-card[data-az="${l}"]`).getBoundingClientRect().top), expect);
+      };
+      const topS = await jump('S');
+      assert(topS >= 0 && topS < 40, 'Nach „S“ steht Splendor nicht oben: ' + topS);
+      assert(await gp.isVisible('.az-bubble'), 'Großer Buchstabe erscheint nicht');
+      // Leerer Buchstabe (Y) springt zum nächsten vorhandenen (Z)
+      const topZ = await jump('Y', 'Z');
+      assert(topZ >= 0 && topZ < 40 || (await gp.evaluate(() => innerHeight + scrollY >= document.documentElement.scrollHeight - 2)), 'Y springt nicht zu Z');
+      // Spiel öffnen, zurück → gleiche Stelle
+      await jump('K');
+      const kId = await gp.evaluate(() => document.querySelector('.game-card[data-az="K"]').dataset.id);
+      const before = await gp.evaluate(() => scrollY);
+      await gp.click(`.game-card[data-id="${kId}"]`);
+      await gp.waitForSelector('[data-pager-pos]');
+      await gp.click('.detail-top a.back');
+      await gp.waitForSelector('.game-card');
+      const after = await gp.evaluate(() => scrollY);
+      assert(Math.abs(after - before) < 3, `Nicht an der alten Stelle: vorher ${before}, nachher ${after}`);
+      // Im Spiel weitergeblättert → das zuletzt angesehene Spiel ist sichtbar
+      await gp.click(`.game-card[data-id="${kId}"]`);
+      await gp.waitForSelector('[data-pager-pos]');
+      for (let n = 0; n < 4; n += 1) {
+        const pos = await gp.textContent('[data-pager-pos]');
+        await gp.click('[data-pager="next"]');
+        await gp.waitForFunction((p) => document.querySelector('[data-pager-pos]')?.textContent !== p, pos);
+      }
+      const lastId = (await gp.evaluate(() => location.hash)).split('/').pop();
+      await gp.goBack(); await gp.goBack(); await gp.goBack(); await gp.goBack(); await gp.goBack();
+      await gp.waitForSelector('.game-card');
+      await gp.goto(BASE + '#/games/' + lastId);
+      await gp.waitForSelector('[data-pager-pos]');
+      await gp.click('.detail-top a.back');
+      await gp.waitForSelector('.game-card');
+      const vis = await gp.evaluate((id) => { const r = document.querySelector(`.game-card[data-id="${id}"]`).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, decodeURIComponent(lastId));
+      assert(vis, 'Zuletzt angesehenes Spiel nicht im Blick');
+      // Aus einem anderen Bereich kommend: oben starten; Leiste verschwindet außerhalb der Kartei
+      await gp.goto(BASE + '#/abend');
+      await gp.waitForSelector('.view-abend');
+      assert((await gp.locator('.az-bar').count()) === 0, 'Leiste bleibt außerhalb der Kartei stehen');
+      await gp.goto(BASE + '#/games');
+      await gp.waitForSelector('.game-card');
+      assert((await gp.evaluate(() => scrollY)) === 0, 'Aus einem anderen Bereich sollte die Kartei oben starten');
+      // Andere Sortierung: keine Leiste
+      await gp.selectOption('[data-g="sort"]', 'dauer');
+      await gp.waitForFunction(() => document.querySelector('.az-bar')?.hidden === true);
+      await gp.selectOption('[data-g="sort"]', 'az');
+      await gp.waitForFunction(() => document.querySelector('.az-bar')?.hidden === false);
+      await gp.setViewportSize({ width: 1180, height: 820 });
+      await gp.evaluate((ids) => Promise.all(ids.map((id) => window.__leeway.store.remove('games', id))), added);
+    });
+
     await test('Spiele: keine Konsolenfehler', async () => {
       assert(gp.errors.length === 0, 'Konsolenfehler: ' + gp.errors.join(' | '));
     });

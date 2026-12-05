@@ -70,6 +70,101 @@ const setSort = (v) => { try { localStorage.setItem(SORT_KEY, v); } catch { /* n
 let stats = new Map();
 const orderedGames = (games) => sortResults(filtered(games), getSort(), stats).map((r) => r.game);
 const FOLD_KEY = 'leeway-spielekompass-filter-zu';
+
+// ---------------------------------------------------------------- Zurück an die alte Stelle, A–Z-Leiste
+// Zuletzt angesehenes Spiel und wo seine Kachel beim Antippen stand (Abstand zum oberen Bildschirmrand).
+let lastViewed = null;
+let tapped = null;
+/** Ab so vielen Spielen in der Liste erscheint die A–Z-Leiste (sonst lohnt das Springen nicht). */
+export const AZ_MIN = 12;
+export const AZ_LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+/** Anfangsbuchstabe für die Leiste: Umlaute zählen zum Grundbuchstaben (Ä → A), Ziffern und Zeichen zu „#“. */
+export function azLetter(title) {
+  const c = String(title || '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : '#';
+}
+const azActive = (count) => getSort() === 'az' && count >= AZ_MIN;
+
+function azBarHTML(list) {
+  const have = new Set(list.map((r) => azLetter(r.game.title)));
+  return AZ_LETTERS.filter((l) => l !== '#' || have.has('#')).map((l) => `<button type="button" data-az-letter="${l}" class="${have.has(l) ? '' : 'is-empty'}" tabindex="-1" aria-label="Zu ${l === '#' ? 'Zahlen und Zeichen' : l} springen">${l}</button>`).join('');
+}
+
+/** Springt zur ersten Kachel mit diesem Buchstaben, sonst zur nächsten danach (bzw. davor). */
+function azJump(letter) {
+  const cards = [...document.querySelectorAll('.view-games .game-grid .game-card')];
+  if (!cards.length) return null;
+  const idx = AZ_LETTERS.indexOf(letter);
+  const at = (l) => cards.find((c) => c.dataset.az === l);
+  let target = null; let shown = letter;
+  for (let i = idx; i < AZ_LETTERS.length && !target; i++) { target = at(AZ_LETTERS[i]); shown = AZ_LETTERS[i]; }
+  for (let i = idx - 1; i >= 0 && !target; i--) { target = at(AZ_LETTERS[i]); shown = AZ_LETTERS[i]; }
+  if (!target) return null;
+  window.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + window.scrollY - 16), behavior: 'auto' });
+  return shown;
+}
+
+/** Leiste am rechten Rand: tippen oder mit dem Finger darüberfahren (wie im Adressbuch). */
+function mountAzBar(root) {
+  document.querySelector('.az-bar')?.remove();
+  const bar = document.createElement('nav');
+  bar.className = 'az-bar';
+  bar.dataset.routeExtra = '';
+  bar.setAttribute('aria-label', 'Zum Anfangsbuchstaben springen');
+  bar.hidden = true;
+  const bubble = document.createElement('div');
+  bubble.className = 'az-bubble';
+  bubble.setAttribute('aria-hidden', 'true');
+  bubble.dataset.routeExtra = '';
+  bubble.hidden = true;
+  document.body.append(bar, bubble);
+  let hideT = null;
+  const pick = (x, y) => {
+    const el = document.elementFromPoint(x, y)?.closest?.('[data-az-letter]');
+    if (!el || !bar.contains(el)) return;
+    const shown = azJump(el.dataset.azLetter);
+    if (!shown) return;
+    bubble.textContent = shown;
+    bubble.hidden = false;
+    clearTimeout(hideT);
+    hideT = setTimeout(() => { bubble.hidden = true; }, 700);
+  };
+  let dragging = false;
+  bar.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    try { bar.setPointerCapture(e.pointerId); } catch { /* ältere Browser */ }
+    e.preventDefault();
+    pick(e.clientX, e.clientY);
+  });
+  bar.addEventListener('pointermove', (e) => { if (dragging) pick(bar.getBoundingClientRect().left + bar.offsetWidth / 2, e.clientY); });
+  const stop = () => { dragging = false; };
+  bar.addEventListener('pointerup', stop);
+  bar.addEventListener('pointercancel', stop);
+  // Tastatur: Klick auf einen Buchstaben (Enter/Leertaste) springt ebenfalls.
+  bar.addEventListener('click', (e) => { if (e.detail === 0) { const b = e.target.closest('[data-az-letter]'); if (b) azJump(b.dataset.azLetter); } });
+  const update = (list) => {
+    const on = azActive(list.length);
+    bar.hidden = !on;
+    root.classList.toggle('has-az', on);
+    if (on) bar.innerHTML = azBarHTML(list);
+  };
+  return update;
+}
+
+/** Nach dem Zurückkommen aus einem Spiel: genau dort weiter, wo man war, bzw. beim zuletzt angesehenen Spiel. */
+function restoreListScroll(root) {
+  const id = lastViewed;
+  const card = id && root.querySelector(`.game-card[data-id="${CSS.escape(id)}"]`);
+  if (!card) { window.scrollTo(0, 0); return; }
+  // Die Einblend-Animation verschiebt die Ansicht kurz um ein paar Pixel; zum Messen kurz anhalten.
+  root.style.animationName = 'none';
+  const top = card.getBoundingClientRect().top + window.scrollY;
+  root.style.animationName = '';
+  const offset = tapped?.id === id ? tapped.top : Math.max(16, (window.innerHeight - card.offsetHeight) / 3);
+  window.scrollTo(0, Math.max(0, top - offset));
+  card.classList.add('is-last-viewed');
+  setTimeout(() => card.classList.remove('is-last-viewed'), 1600);
+}
 const isFolded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
 const setFolded = (v) => { try { if (v) localStorage.setItem(FOLD_KEY, '1'); else localStorage.removeItem(FOLD_KEY); } catch { /* privater Modus */ } };
 
@@ -254,7 +349,7 @@ function statusBadge(g) {
 
 function cardHTML({ game: g, hits, ideal, tight }) {
   const facts = [playersText(g), durationText(g), ageText(g)].filter(Boolean);
-  return `<a class="game-card" href="${href('games/' + encodeURIComponent(g.id))}" data-id="${esc(g.id)}">
+  return `<a class="game-card" href="${href('games/' + encodeURIComponent(g.id))}" data-id="${esc(g.id)}" data-az="${azLetter(g.title)}">
     ${coverHTML(g)}
     <div class="game-card-body">
       <h3 class="game-title">${esc(g.title)}</h3>
@@ -604,7 +699,7 @@ const apiPanelHTML = (store) => `<section class="panel api-panel">
 /** Leisten über dem Filter: in „Pädagogisch“ Verleih und offene Aufgaben, in „Politische Bildung“ der Prüfstand. */
 const barsHTML = (games) => (polMode ? loanBarHTML(games) + (games.length ? polCheckHTML(games) : '') : loanBarHTML(games) + openBarHTML(games));
 
-function renderList(root, store) {
+function renderList(root, store, from = '') {
   const games = store.list('games');
   stats = playStats(store.list('plays'));
   polMode = store.settings.perspektive === 'pol';
@@ -650,6 +745,15 @@ function renderList(root, store) {
     `;
   hydrateCovers(root);
   resumeRecognition(store);
+  const updateAz = mountAzBar(root);
+  const shownList = () => (polMode && !store.list('games').some(polSuitable) ? [] : sortResults(filtered(store.list('games')), getSort(), stats));
+  updateAz(games.length ? shownList() : []);
+  // Zurück aus der Detailansicht (auch nach dem Blättern): an die alte Stelle statt nach oben.
+  if (/^games\/./.test(from)) root.__restoreScroll = () => restoreListScroll(root);
+  root.addEventListener('click', (e) => {
+    const card = e.target.closest('.game-card');
+    if (card) tapped = { id: card.dataset.id, top: card.getBoundingClientRect().top };
+  }, true);
   const refresh = () => {
     const all = store.list('games');
     stats = playStats(store.list('plays'));
@@ -659,6 +763,7 @@ function renderList(root, store) {
     root.querySelector('[data-results]').innerHTML = resultsHTML(all);
     root.querySelector('[data-openbar]').innerHTML = barsHTML(all);
     hydrateCovers(root.querySelector('[data-results]'));
+    updateAz(all.length ? shownList() : []);
   };
   // Für update(): nur Teile neu zeichnen, damit Suche und Filter beim Erkennen im Hintergrund nicht springen.
   root.__refresh = refresh;
@@ -1016,6 +1121,7 @@ let cardTabGame = null;
 
 function renderDetail(root, store, id, navigate) {
   const g = store.get('games', id);
+  lastViewed = id;
   polMode = store.settings.perspektive === 'pol';
   // Nach dem Umschalten der Perspektive zeigt der Reiter wieder die passende Karte.
   // Ein anderes Spiel startet ebenfalls mit der Karte der Perspektive.
@@ -1341,9 +1447,9 @@ export default {
   group: 'work',
   primary: true,
   status: 'ready',
-  render(root, { store, params, navigate }) {
+  render(root, { store, params, navigate, from }) {
     if (params[0]) renderDetail(root, store, params[0], navigate);
-    else renderList(root, store);
+    else renderList(root, store, from);
   },
 
   /** Liste: nur Ergebnisse, Filter und Statusleiste neu zeichnen (Suchfeld behält Fokus). */

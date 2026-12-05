@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 1.19.0 – 05.12.2026
+**Nicht mehr von vorn suchen.**
+
+- Zurück aus einem Spiel (über „Alle Spiele“ oder die Zurück-Geste) landest du in der Kartei genau dort, wo du warst. Hast du in der Detailansicht weitergeblättert, steht das zuletzt angesehene Spiel im Blick und leuchtet kurz auf
+- Neue **A–Z-Leiste** am rechten Rand: Buchstaben antippen oder mit dem Finger darüberfahren, ein großer Buchstabe zeigt, wo du bist. Umlaute zählen zum Grundbuchstaben (Ä bei A), Zahlen und Zeichen stehen unter „#“. Buchstaben ohne Spiel sind blass und springen zum nächsten vorhandenen
+- Die Leiste erscheint nur bei der Sortierung „A–Z“ und ab 12 Spielen in der Liste. Bei anderen Sortierungen (z. B. Spielzeit) ergäben Buchstaben keinen Sinn, dort ist sie ausgeblendet
+
 ## 1.18.0 – 04.12.2026
 **Ein Regalfoto, alles drin.**
 
