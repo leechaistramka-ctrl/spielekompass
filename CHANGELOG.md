@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.20.0 – 15.12.2026
+**Kurzanleitungen.**
+
+- Neu in jedem Spiel: die **Kurzanleitung** zum Schnelleinstieg, für alle, die das Spiel im Prinzip kennen. Spielziel, Aufbau (mit Unterschieden nach Personenzahl), Dein Zug, Spielende und Wertung, Oft vergessen, dazu ein Link zur offiziellen Spielregel. Zugeklappt, ein Tipp öffnet sie
+- „Als PDF sichern“ macht daraus eine Seite zum Ausdrucken oder Mitgeben, der Dateiname ist schon „Kurzanleitung <Spiel>“
+- Claude schreibt sie in eigenen Worten, ohne Verlagstexte abzuschreiben: „Kurzanleitung mit Claude erstellen“ im Spiel ist ein Text-Auftrag an deine Claude-App, ohne Zusatzkosten
+- Für die ganze Sammlung auf einmal: Claude im Chat fragen, die Antwort-Datei (`"auftrag": "anleitung"`) über „Kartei einspielen“ übernehmen. Kurze Kennungen aus dem Verleih-Link gehen
+- „Anpassen“ ändert die Kurzanleitung von Hand; deine Änderungen bleiben auch bei einer neuen Antwort von Claude
+
 ## 1.19.0 – 05.12.2026
 **Nicht mehr von vorn suchen.**
 

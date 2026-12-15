@@ -1202,3 +1202,21 @@ button.unit-game { border: 0; width: 100%; text-align: left; font: inherit; curs
   .az-bar { top: calc(env(safe-area-inset-top) + 28px); bottom: calc(env(safe-area-inset-bottom) + 28px); right: max(4px, env(safe-area-inset-right)); }
   .view-games.has-az .game-grid { padding-right: 8px; }
 }
+
+/* ---------- Kurzanleitung (ab 1.20.0) ---------- */
+.anleitung-body { display: grid; gap: 14px; margin-top: 4px; }
+.anleitung-block h3 { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin: 0 0 4px; }
+.anleitung-block p { margin: 0; line-height: 1.5; }
+.anleitung-block ol, .anleitung-block ul { margin: 0; padding-left: 22px; line-height: 1.5; display: grid; gap: 3px; }
+.anleitung-source { margin: 0; }
+.anleitung-source a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); }
+.anleitung-source svg { width: 16px; height: 16px; }
+.anleitung-body .hint { margin: 0; }
+.anleitung-actions { margin-top: 16px; }
+.game-anleitung > .hint { margin: 10px 0 0; }
+@media print {
+  #print-sheet.print-anleitung { font-size: 10.5pt; }
+  #print-sheet.print-anleitung h2 { margin-top: 10pt; }
+  #print-sheet.print-anleitung li { margin-bottom: 2pt; }
+  #print-sheet .print-foot { margin-top: 14pt; padding-top: 6pt; border-top: 1px solid #ccc; font-size: 8.5pt; color: #555; word-break: break-all; }
+}

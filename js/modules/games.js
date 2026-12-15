@@ -12,10 +12,11 @@ import {
   coverHTML, hydrateCovers, replaceCover, removeGame, openGameForm, openRecognizeDialog,
   importKartei, chipsList, addGamesAutomatically, enqueueRecognition, resumeRecognition, recropCover,
   enqueueBgg, applyFromClipboard, canReadClipboard, openExpansionsBatchDialog, openImagesBatchDialog, openTextsBatchDialog, openEinsatzBatchDialog, addShelfPhotos, shelfSummary, fillShelf, openKomplettDialog,
-  openPolitikBatchDialog, isKomplettQueued,
+  openPolitikBatchDialog, isKomplettQueued, openAnleitungBatchDialog,
 } from '../components/game-ui.js';
 import { needsKomplett, missingParts, partLabel, KOMPLETT_BATCH } from '../components/komplett.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
+import { anleitungHTML, printAnleitung, openAnleitungForm } from '../components/anleitung-ui.js';
 import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, keepFolds, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import {
@@ -1188,6 +1189,7 @@ function renderDetail(root, store, id, navigate) {
           </div>
         </section>
         ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
+        ${anleitungHTML(g)}
         ${cardWrapHTML(g, cardTab || (polMode ? 'pol' : 'paed'), einsatzHTML(g) + variantsHTML(g), politikHTML(g) + interventionsHTML(g))}
         ${barriersHTML(g)}
         ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
@@ -1253,6 +1255,9 @@ function renderDetail(root, store, id, navigate) {
     if (a === 'einsatz-edit') { if (await openEinsatzForm(store, store.get('games', g.id))) toast('Einsatzkarte gespeichert'); }
     if (a === 'einsatz-make') await openEinsatzBatchDialog(store, [g.id]);
     if (a === 'politik-make') await openPolitikBatchDialog(store, [g.id]);
+    if (a === 'anleitung-make') await openAnleitungBatchDialog(store, [g.id]);
+    if (a === 'anleitung-print') printAnleitung(store.get('games', g.id));
+    if (a === 'anleitung-edit') { if (await openAnleitungForm(store, store.get('games', g.id))) toast('Kurzanleitung gespeichert'); }
     if (a === 'politik-edit') { if (await openPolitikForm(store, store.get('games', g.id))) toast('Politische Einsatzkarte gespeichert'); }
     if (a === 'politik-print') printPolitik(store.get('games', g.id));
     if (a === 'played') await playedToday(store, store.get('games', g.id));

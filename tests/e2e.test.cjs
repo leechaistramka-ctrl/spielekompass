@@ -2097,6 +2097,69 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     await c.close();
   });
 
+  await test('Kurzanleitung: ansehen, Auftrag an Claude, PDF, anpassen, Datei über „Kartei einspielen“', async () => {
+    const { ctx: c, page: p } = await newPage(browser);
+    const ids = await p.evaluate(async () => {
+      const s = window.__leeway.store;
+      const mk = (title, extra = {}) => s.create('games', { title, playersMin: 2, playersMax: 5, mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' }, ...extra });
+      const a = await mk('Azul'); const b = await mk('Carcassonne'); const d = await mk('Hanabi', { anleitung: { ziel: 'Meins', zug: ['Eigener Zug'], aufbau: [], vergessen: [], edited: true } });
+      return [a.id, b.id, d.id];
+    });
+    // Ohne Kurzanleitung: zugeklappt, „noch keine“, Knopf erstellt den Auftrag nur für dieses Spiel
+    await p.goto(BASE + '#/games/' + ids[0]);
+    await p.waitForSelector('[data-anleitung]');
+    assert(!(await p.evaluate(() => document.querySelector('[data-anleitung]').open)), 'Kurzanleitung nicht zugeklappt');
+    assert((await p.textContent('[data-anleitung] > summary')).includes('noch keine'), 'Hinweis „noch keine“ fehlt');
+    await p.click('[data-anleitung] > summary');
+    await p.click('[data-anleitung] [data-g="anleitung-make"]');
+    await p.waitForSelector('dialog[open].sheet-batch');
+    const prompt = await p.textContent('dialog[open] .recog-prompt pre');
+    assert(prompt.includes('"auftrag": "anleitung"') && prompt.includes('Azul') && !prompt.includes('Carcassonne') && prompt.includes('eigenen Worten') && prompt.includes('vergessen'), 'Auftrag falsch: ' + prompt.slice(0, 200));
+    const answer = '```json\n' + JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'anleitung', spiele: [{ kennung: ids[0], titel: 'Falsch', anleitung: {
+      ziel: 'Die meisten Punkte nach dem Fliesen der Wand.', aufbau: ['Je Person ein Spielertableau.', '1. Manufakturen: 5/7/9 bei 2/3/4 Personen.'],
+      zug: ['Alle Fliesen einer Farbe aus einer Manufaktur oder der Mitte nehmen.', 'Rest in die Mitte legen.'], ende: 'Ende nach der Runde, in der jemand eine waagerechte Reihe vollendet.',
+      vergessen: ['Wer zuerst aus der Mitte nimmt, nimmt den Startspieler-Stein und verliert 1 Punkt.'], quelle: 'javascript:alert(1)',
+    } }] }) + '\n```';
+    await p.fill('dialog[open] [data-r-answer]', answer);
+    await p.click('dialog[open] [data-r="apply"]');
+    await p.waitForFunction((gid) => !!window.__leeway.store.get('games', gid).anleitung, ids[0]);
+    const g = await p.evaluate((gid) => window.__leeway.store.get('games', gid), ids[0]);
+    assert(g.title === 'Azul' && g.anleitung.aufbau.length === 2 && g.anleitung.aufbau[1].startsWith('Manufakturen') && g.anleitung.quelle === '', 'Kurzanleitung falsch gelesen: ' + JSON.stringify(g.anleitung));
+    // Ansehen: aufgeklappt (der Zustand bleibt nach dem Neuzeichnen), alle Teile da
+    await p.waitForSelector('[data-anleitung] [data-g="anleitung-print"]');
+    assert(await p.evaluate(() => document.querySelector('[data-anleitung]').open), 'Kurzanleitung nach dem Erstellen nicht offen');
+    const view = await p.textContent('[data-anleitung]');
+    assert(['Spielziel', 'Aufbau', 'Dein Zug', 'Spielende', 'Oft vergessen', 'Startspieler-Stein'].every((w) => view.includes(w)), 'Ansicht unvollständig: ' + view);
+    // Als PDF sichern: Druckansicht mit Titel als Dateiname
+    await p.evaluate(() => { window.__printed = null; window.print = () => { window.__printed = { title: document.title, html: document.getElementById('print-sheet')?.textContent || '' }; }; });
+    await p.click('[data-g="anleitung-print"]');
+    await p.waitForFunction(() => window.__printed);
+    const printed = await p.evaluate(() => window.__printed);
+    assert(printed.title === 'Kurzanleitung Azul' && printed.html.includes('Fliesen einer Farbe') && printed.html.includes('ersetzt nicht die Spielregel'), 'Druckansicht falsch: ' + JSON.stringify(printed).slice(0, 200));
+    // Anpassen: eigene Änderung bleibt auch bei einer neuen Antwort
+    await p.click('[data-g="anleitung-edit"]');
+    await fillDialog(p, { ziel: 'Eigenes Ziel', quelle: 'https://www.example.org/azul-regel.pdf' });
+    await submitDialog(p);
+    await p.waitForFunction((gid) => window.__leeway.store.get('games', gid).anleitung.edited, ids[0]);
+    assert((await p.textContent('[data-anleitung]')).includes('example.org'), 'Link zur Spielregel fehlt');
+    // Datei über „Kartei einspielen“: kurze Kennung, eigene bleibt, Unbekanntes wird ignoriert
+    const short = (id) => id.replace(/-/g, '').slice(0, 8);
+    const body = JSON.stringify({ 'spielekompass-antwort': 1, auftrag: 'anleitung', spiele: [
+      { kennung: short(ids[1]), anleitung: { ziel: 'Die meisten Punkte.', zug: ['Karte legen.', 'Gefolgsmann einsetzen.', 'Wertung.'], quelle: 'https://www.hans-im-glueck.de/regel.pdf' } },
+      { kennung: short(ids[2]), anleitung: { ziel: 'Von Claude' } },
+      { kennung: short(ids[0]), anleitung: { ziel: 'Von Claude' } },
+      { kennung: 'unbekannt1', anleitung: { ziel: 'Gibt es nicht' } },
+    ] });
+    await p.goto(BASE + '#/settings');
+    await p.setInputFiles('input[data-s="import"]', { name: 'spielekompass-antwort.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+    await p.waitForFunction((id) => window.__leeway.store.get('games', id).anleitung?.zug?.length === 3, ids[1]);
+    const [a, b, d] = await p.evaluate((x) => x.map((id) => window.__leeway.store.get('games', id)), ids);
+    assert(b.title === 'Carcassonne' && b.anleitung.quelle.startsWith('https://www.hans-im-glueck.de'), 'Datei falsch übernommen: ' + JSON.stringify(b.anleitung));
+    assert(a.anleitung.ziel === 'Eigenes Ziel' && d.anleitung.ziel === 'Meins', 'Eigene Kurzanleitung überschrieben');
+    assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
+    await c.close();
+  });
+
   await test('Politische Bildung: Prüf-Datei, Umschalter blendet nicht geeignete aus, Reiter, Filter, eigene Karte bleibt', async () => {
     const { ctx: c, page: p } = await newPage(browser);
     const ids = await p.evaluate(async () => {
