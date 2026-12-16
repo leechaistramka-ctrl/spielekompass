@@ -15,6 +15,7 @@ import {
 } from './game-data.js';
 import { isPolitikAnswer, parsePolitik, politikPrompt, needsPolitik, POL_BATCH, isUnitAnswer, readUnit, readPolitik } from './politik-data.js';
 import { hasApiKey, recognizeGame, recognizeShelf, recognizeEinsatz, recognizeKomplett } from './game-ai.js';
+import { isAnleitungAnswer, parseAnleitung, anleitungPrompt, needsAnleitung, ANLEITUNG_BATCH } from './anleitung.js';
 import { fullExtra, komplettPrompt, isKomplettAnswer, parseKomplett, needsKomplett, missingParts, partLabel, KOMPLETT_BATCH, KOMPLETT_API_BATCH } from './komplett.js';
 import { hasBggToken, searchBgg, fetchBggThing, bggPatch } from './game-bgg.js';
 
@@ -665,6 +666,16 @@ export async function applyRecognition(store, answer, ids, options = {}) {
     const changes = parseKomplett(answer, ids);
     if (options.info) options.info.truncated = !!changes.truncated;
     for (const { id, patch } of changes) await applyKomplettPatch(store, id, patch);
+    return changes.filter(({ id }) => store.get('games', id)).length;
+  }
+  // Kurzanleitung: nur das Feld „anleitung“, selbst angepasste bleiben.
+  if (isAnleitungAnswer(answer)) {
+    const changes = parseAnleitung(answer, ids);
+    if (options.info) options.info.truncated = !!changes.truncated;
+    for (const { id, patch } of changes) {
+      const g = store.get('games', id);
+      if (g && !g.anleitung?.edited) await store.update('games', id, patch);
+    }
     return changes.filter(({ id }) => store.get('games', id)).length;
   }
   // Politische Einordnung: nur das Feld „politik“, selbst angepasste Karten bleiben.
@@ -1323,6 +1334,19 @@ export const openPolitikBatchDialog = (store, ids = null) => openTextBatchDialog
   intro: 'Claude prüft ehrlich, ob ein Spiel eine gesellschaftliche Frage wirklich erfahrbar macht: gut, bedingt oder nicht geeignet, mit Begründung. Nur geeignete Spiele bekommen eine politische Einsatzkarte mit Debriefing (Erleben, Analysieren, Übertragen, Urteilen), Kontroversen und Regel-Interventionen. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten.',
   noneText: 'Alle Spiele sind schon für die politische Bildung geprüft.',
   doneText: (n, left) => `${plural(n, 'Spiel', 'Spiele')} eingeordnet${left ? ` – noch ${left} offen` : ''}`,
+});
+
+/**
+ * Kurzanleitung schreiben lassen (Spielziel, Aufbau, Zug, Spielende, oft vergessene Regeln).
+ * ids = nur diese Spiele (aus der Detailansicht); dann auch neu erstellen, wenn schon eine da ist.
+ */
+export const openAnleitungBatchDialog = (store, ids = null) => openTextBatchDialog(store, {
+  need: needsAnleitung, size: ids ? ids.length : ANLEITUNG_BATCH, prompt: anleitungPrompt, continue: true,
+  ...(ids ? { prefer: ids, only: true } : {}),
+  title: ids?.length === 1 ? 'Kurzanleitung erstellen' : 'Kurzanleitungen ergänzen', againLabel: 'Kurzanleitungen ergänzen', applyLabel: 'Kurzanleitung übernehmen',
+  intro: 'Claude fasst die Spielregel in eigenen Worten zusammen: Spielziel, Aufbau, Zugablauf, Spielende und oft vergessene Regeln, dazu ein Link zur offiziellen Spielregel. Ein Text-Auftrag an deine Claude-App, ohne Fotos und ohne Zusatzkosten; dafür sollte in Claude die Websuche eingeschaltet sein. Du kannst alles danach anpassen.',
+  noneText: 'Alle Spiele haben schon eine Kurzanleitung.',
+  doneText: (n, left) => `Kurzanleitung für ${plural(n, 'Spiel', 'Spiele')} übernommen${left ? ` – noch ${left} ohne` : ''}`,
 });
 
 /** Einheit aus einer Antwort von Claude anlegen. Liefert die neue Einheit. */
