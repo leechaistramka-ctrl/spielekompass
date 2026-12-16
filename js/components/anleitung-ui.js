@@ -5,6 +5,7 @@
 import { icon } from '../core/icons.js';
 import { esc } from '../core/utils.js';
 import { openFormDialog } from '../core/ui.js';
+import { buildPdf, savePdf, pdfName } from '../core/pdf.js';
 import { playersText, durationText, ageText } from './game-data.js';
 import { hasAnleitung, anleitungFromForm } from './anleitung.js';
 
@@ -16,9 +17,11 @@ const block = (title, body) => (body ? `<div class="anleitung-block"><h3>${esc(t
  * Kurzanleitung als ausklappbarer Abschnitt (zugeklappt, ein Tipp öffnet sie).
  * Ohne Kurzanleitung: Knopf „Mit Claude erstellen“.
  */
-export function anleitungHTML(g) {
+export function anleitungHTML(g, { guest = false } = {}) {
   const a = g.anleitung || {};
   const has = hasAnleitung(g);
+  // Gäste sehen den Abschnitt nur, wenn es eine Kurzanleitung gibt, und können nur die PDF sichern.
+  if (guest && !has) return '';
   return `<details class="panel game-fold game-anleitung" aria-label="Kurzanleitung" data-anleitung>
     <summary><h2>Kurzanleitung</h2><span class="small muted">${esc(has ? 'Ziel, Aufbau, Zug, Spielende' : 'noch keine')}</span>${icon('chevron-down', 'fold-icon')}</summary>
     ${has ? `<div class="anleitung-body">
@@ -28,12 +31,13 @@ export function anleitungHTML(g) {
       ${block('Spielende und Wertung', a.ende ? `<p>${esc(a.ende)}</p>` : '')}
       ${block('Oft vergessen', steps(a.vergessen, 'ul'))}
       ${a.quelle ? `<p class="small anleitung-source"><a href="${esc(a.quelle)}" target="_blank" rel="noopener noreferrer">${icon('links')}<span>Offizielle Spielregel (${esc(hostOf(a.quelle))})</span></a></p>` : ''}
-      ${a.edited ? '' : '<p class="hint small">Von Claude zusammengefasst. Im Zweifel gilt die Spielregel.</p>'}
+      ${a.edited || guest ? '' : '<p class="hint small">Von Claude zusammengefasst. Im Zweifel gilt die Spielregel.</p>'}
+      ${guest ? '<p class="hint small">Kurzfassung zum Schnelleinstieg. Im Zweifel gilt die Spielregel in der Schachtel.</p>' : ''}
     </div>
     <div class="btn-row anleitung-actions">
       <button type="button" class="btn btn-ghost" data-g="anleitung-print">${icon('download')}<span>Als PDF sichern</span></button>
-      <button type="button" class="btn btn-quiet" data-g="anleitung-edit">${icon('edit')}<span>Anpassen</span></button>
-      <button type="button" class="btn btn-quiet" data-g="anleitung-make">${icon('sparkle')}<span>Neu erstellen</span></button>
+      ${guest ? '' : `<button type="button" class="btn btn-quiet" data-g="anleitung-edit">${icon('edit')}<span>Anpassen</span></button>
+      <button type="button" class="btn btn-quiet" data-g="anleitung-make">${icon('sparkle')}<span>Neu erstellen</span></button>`}
     </div>` : `<div class="btn-row anleitung-actions">
       <button type="button" class="btn btn-primary" data-g="anleitung-make">${icon('sparkle')}<span>Kurzanleitung mit Claude erstellen</span></button>
     </div>
@@ -41,37 +45,26 @@ export function anleitungHTML(g) {
   </details>`;
 }
 
-/** Druckansicht der Kurzanleitung (im Druckdialog „Als PDF sichern“ wählen). */
-export function printAnleitung(g) {
+/**
+ * Kurzanleitung als echte PDF-Datei (eine Seite, bei viel Text mehr). Kein Druckdialog: window.print()
+ * tut in der installierten App auf iPhone und iPad nichts. Liefert 'share', 'download' oder 'cancel'.
+ */
+export function anleitungPdf(g) {
   const a = g.anleitung || {};
-  document.getElementById('print-sheet')?.remove();
-  const sheet = document.createElement('div');
-  sheet.id = 'print-sheet';
-  sheet.className = 'print-anleitung';
   const meta = [playersText(g), durationText(g), ageText(g)].filter(Boolean).join(' · ');
-  sheet.innerHTML = `
-    <p class="print-brand">Spielekompass · Kurzanleitung</p>
-    <h1>${esc(g.title)}</h1>
-    ${meta ? `<p class="print-meta">${esc(meta)}</p>` : ''}
-    ${a.ziel ? `<h2>Spielziel</h2><p>${esc(a.ziel)}</p>` : ''}
-    ${(a.aufbau || []).length ? `<h2>Aufbau</h2>${steps(a.aufbau)}` : ''}
-    ${(a.zug || []).length ? `<h2>Dein Zug</h2>${steps(a.zug)}` : ''}
-    ${a.ende ? `<h2>Spielende und Wertung</h2><p>${esc(a.ende)}</p>` : ''}
-    ${(a.vergessen || []).length ? `<h2>Oft vergessen</h2>${steps(a.vergessen, 'ul')}` : ''}
-    <p class="print-foot">Kurzfassung zum Schnelleinstieg, ersetzt nicht die Spielregel.${a.quelle ? ` Spielregel: ${esc(a.quelle)}` : ''}</p>`;
-  document.body.appendChild(sheet);
-  // Der Dateiname der PDF kommt in vielen Browsern aus dem Seitentitel.
-  const title = document.title;
-  document.title = `Kurzanleitung ${g.title}`;
-  document.documentElement.classList.add('is-printing');
-  const done = () => {
-    document.documentElement.classList.remove('is-printing');
-    document.title = title;
-    sheet.remove();
-    window.removeEventListener('afterprint', done);
-  };
-  window.addEventListener('afterprint', done);
-  setTimeout(() => window.print(), 50);
+  const blocks = [
+    { type: 'brand', text: 'Spielekompass · Kurzanleitung' },
+    { type: 'title', text: g.title },
+    meta ? { type: 'meta', text: meta } : null,
+    a.ziel ? { type: 'h', text: 'Spielziel' } : null, a.ziel ? { type: 'p', text: a.ziel } : null,
+    (a.aufbau || []).length ? { type: 'h', text: 'Aufbau' } : null, (a.aufbau || []).length ? { type: 'ol', items: a.aufbau } : null,
+    (a.zug || []).length ? { type: 'h', text: 'Dein Zug' } : null, (a.zug || []).length ? { type: 'ol', items: a.zug } : null,
+    a.ende ? { type: 'h', text: 'Spielende und Wertung' } : null, a.ende ? { type: 'p', text: a.ende } : null,
+    (a.vergessen || []).length ? { type: 'h', text: 'Oft vergessen' } : null, (a.vergessen || []).length ? { type: 'ul', items: a.vergessen } : null,
+    { type: 'foot', text: `Kurzfassung zum Schnelleinstieg, ersetzt nicht die Spielregel.${a.quelle ? ` Spielregel: ${a.quelle}` : ''}` },
+  ].filter(Boolean);
+  const title = `Kurzanleitung ${g.title}`;
+  return savePdf(buildPdf(blocks, { title }), pdfName(title));
 }
 
 /** Formular zum Anpassen der Kurzanleitung. Liefert true, wenn gespeichert wurde. */

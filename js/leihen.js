@@ -16,6 +16,7 @@ import {
   playersText, durationText, ageText, timeLabel, emptyFilter, filterActive, filterGames, videoSearchUrl, BARRIERS, barrierFits,
 } from './components/game-data.js';
 import { einsatzHTML, variantsHTML, barriersHTML, bindVariants } from './components/einsatz-ui.js';
+import { anleitungHTML, anleitungPdf } from './components/anleitung-ui.js';
 import {
   EIGNUNG, DIMENSIONEN, THEMEN, KONTROVERS, SETTINGS as POL_SETTINGS, emptyPolFilter, polFilterCount, filterPol, polChecked, polSuitable,
   stepTimes, unitMeta, dimLabel, themaLabel,
@@ -327,6 +328,7 @@ function detailHTML(g) {
       ${g.weight ? fact('compass', 'Komplexität', `${String(g.weight).replace('.', ',')} von 5`) : ''}
     </div>
     ${g.description ? `<section class="panel"><h2>Worum geht es?</h2><p class="game-text">${esc(g.description)}</p></section>` : ''}
+    ${anleitungHTML(g, { guest: true })}
     ${cardWrapHTML(g, isPol() ? 'pol' : 'paed', einsatzHTML(g, { guest: true }) + variantsHTML(g), politikHTML(g, { guest: true }) + interventionsHTML(g), { guest: true })}
     ${barriersHTML(g)}
     ${(g.mechanics || []).length || (g.tags || []).length ? `<section class="panel"><h2>Mechanik</h2>
@@ -386,6 +388,8 @@ function openGame(start) {
     if (e.target.closest('[data-ask]')) { const g = order[pos]; dlg.close(); openRequest([g]); }
     const k = e.target.closest('[data-korb]');
     if (k) toggleKorb(k.dataset.korb);
+    // Kurzanleitung als PDF-Datei (Teilen-Menü bzw. Download), direkt im Tipp, damit das Teilen-Menü aufgeht.
+    if (e.target.closest('[data-g="anleitung-print"]')) anleitungPdf(order[pos]).catch(() => {});
   });
   dlg.addEventListener('keydown', (e) => {
     if (e.target.matches('input, textarea')) return;
