@@ -1,5 +1,8 @@
 # Änderungsprotokoll
 
+## 1.20.1 – 16.12.2026
+- Fehler behoben: „Als PDF sichern“ bei der Kurzanleitung tat in der installierten App auf iPhone und iPad nichts, weil der Druckdialog dort nicht aufgeht. Jetzt erzeugt die App selbst eine PDF-Datei „Kurzanleitung <Spiel>.pdf“ und öffnet das Teilen-Menü: dort „In Dateien sichern“, AirDrop oder „Drucken“ wählen. Am Computer wird die Datei heruntergeladen
+
 ## 1.20.0 – 15.12.2026
 **Kurzanleitungen.**
 

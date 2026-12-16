@@ -16,7 +16,7 @@ import {
 } from '../components/game-ui.js';
 import { needsKomplett, missingParts, partLabel, KOMPLETT_BATCH } from '../components/komplett.js';
 import { hasApiKey, getApiKey, setApiKey, MODEL } from '../components/game-ai.js';
-import { anleitungHTML, printAnleitung, openAnleitungForm } from '../components/anleitung-ui.js';
+import { anleitungHTML, anleitungPdf, openAnleitungForm } from '../components/anleitung-ui.js';
 import { einsatzHTML, variantsHTML, barriersHTML, bindVariants, keepFolds, printEinsatz, openEinsatzForm } from '../components/einsatz-ui.js';
 import { hasBggToken, getBggToken, setBggToken } from '../components/game-bgg.js';
 import {
@@ -1256,7 +1256,9 @@ function renderDetail(root, store, id, navigate) {
     if (a === 'einsatz-make') await openEinsatzBatchDialog(store, [g.id]);
     if (a === 'politik-make') await openPolitikBatchDialog(store, [g.id]);
     if (a === 'anleitung-make') await openAnleitungBatchDialog(store, [g.id]);
-    if (a === 'anleitung-print') printAnleitung(store.get('games', g.id));
+    if (a === 'anleitung-print') {
+      try { if (await anleitungPdf(store.get('games', g.id)) === 'download') toast('PDF gespeichert'); } catch (err) { toast(`PDF ging nicht: ${err.message}`, 'danger'); }
+    }
     if (a === 'anleitung-edit') { if (await openAnleitungForm(store, store.get('games', g.id))) toast('Kurzanleitung gespeichert'); }
     if (a === 'politik-edit') { if (await openPolitikForm(store, store.get('games', g.id))) toast('Politische Einsatzkarte gespeichert'); }
     if (a === 'politik-print') printPolitik(store.get('games', g.id));

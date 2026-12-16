@@ -1215,8 +1215,5 @@ button.unit-game { border: 0; width: 100%; text-align: left; font: inherit; curs
 .anleitung-actions { margin-top: 16px; }
 .game-anleitung > .hint { margin: 10px 0 0; }
 @media print {
-  #print-sheet.print-anleitung { font-size: 10.5pt; }
-  #print-sheet.print-anleitung h2 { margin-top: 10pt; }
-  #print-sheet.print-anleitung li { margin-bottom: 2pt; }
   #print-sheet .print-foot { margin-top: 14pt; padding-top: 6pt; border-top: 1px solid #ccc; font-size: 8.5pt; color: #555; word-break: break-all; }
 }

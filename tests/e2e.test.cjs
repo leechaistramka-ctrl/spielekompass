@@ -2130,12 +2130,16 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     assert(await p.evaluate(() => document.querySelector('[data-anleitung]').open), 'Kurzanleitung nach dem Erstellen nicht offen');
     const view = await p.textContent('[data-anleitung]');
     assert(['Spielziel', 'Aufbau', 'Dein Zug', 'Spielende', 'Oft vergessen', 'Startspieler-Stein'].every((w) => view.includes(w)), 'Ansicht unvollständig: ' + view);
-    // Als PDF sichern: Druckansicht mit Titel als Dateiname
-    await p.evaluate(() => { window.__printed = null; window.print = () => { window.__printed = { title: document.title, html: document.getElementById('print-sheet')?.textContent || '' }; }; });
-    await p.click('[data-g="anleitung-print"]');
-    await p.waitForFunction(() => window.__printed);
-    const printed = await p.evaluate(() => window.__printed);
-    assert(printed.title === 'Kurzanleitung Azul' && printed.html.includes('Fliesen einer Farbe') && printed.html.includes('ersetzt nicht die Spielregel'), 'Druckansicht falsch: ' + JSON.stringify(printed).slice(0, 200));
+    // Als PDF sichern: echte PDF-Datei (kein Druckdialog, der in der installierten iOS-App nichts tut)
+    await p.evaluate(() => { window.__printed = false; window.print = () => { window.__printed = true; }; });
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-g="anleitung-print"]')]);
+    assert(dl.suggestedFilename() === 'Kurzanleitung Azul.pdf', 'Dateiname falsch: ' + dl.suggestedFilename());
+    const pdf = fs.readFileSync(await dl.path()).toString('latin1');
+    assert(pdf.startsWith('%PDF-1.4') && pdf.includes('%%EOF') && pdf.includes('/WinAnsiEncoding'), 'Keine gültige PDF-Datei');
+    assert(pdf.includes('Fliesen einer Farbe') && pdf.includes('ersetzt nicht die Spielregel') && pdf.includes('SPIELZIEL'), 'PDF-Inhalt fehlt');
+    const xref = Number(pdf.match(/startxref\n(\d+)/)[1]);
+    assert(pdf.slice(xref, xref + 4) === 'xref', 'Verweistabelle der PDF zeigt an die falsche Stelle');
+    assert(!(await p.evaluate(() => window.__printed)), 'Druckdialog statt PDF-Datei');
     // Anpassen: eigene Änderung bleibt auch bei einer neuen Antwort
     await p.click('[data-g="anleitung-edit"]');
     await fillDialog(p, { ziel: 'Eigenes Ziel', quelle: 'https://www.example.org/azul-regel.pdf' });
