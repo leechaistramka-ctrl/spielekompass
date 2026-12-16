@@ -146,7 +146,32 @@ export function detailRow(g) {
     einsatzRow(g.einsatz),
     // Ab 1.17.0: Einordnung und politische Einsatzkarte (Perspektive „Politische Bildung“).
     politikRow(g.politik),
+    // Ab 1.20.1: Kurzanleitung (Spalte 29) { z, a[], g[], e, v[], q } oder 0.
+    anleitungRow(g.anleitung),
   ];
+}
+
+/** Kurzanleitung in kurzer Form für den Link. */
+export function anleitungRow(a) {
+  if (!a || typeof a !== 'object') return 0;
+  const list = (x) => (Array.isArray(x) ? x.filter(Boolean).slice(0, 10).map((t) => clip(t, 300)) : []);
+  const out = {};
+  if (a.ziel) out.z = clip(a.ziel, 400);
+  if (list(a.aufbau).length) out.a = list(a.aufbau);
+  if (list(a.zug).length) out.g = list(a.zug);
+  if (a.ende) out.e = clip(a.ende, 500);
+  if (list(a.vergessen).length) out.v = list(a.vergessen);
+  if (httpsUrl(a.quelle)) out.q = httpsUrl(a.quelle);
+  return out.z || out.a || out.g ? out : 0;
+}
+
+/** Kurze Form aus dem Link → Kurzanleitung wie in der eigenen Kartei. */
+export function anleitungFromRow(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const str = (x) => (typeof x === 'string' ? x : '');
+  const list = (x) => (Array.isArray(x) ? x.map(str).filter(Boolean).slice(0, 10) : []);
+  const out = { ziel: str(o.z), aufbau: list(o.a), zug: list(o.g), ende: str(o.e), vergessen: list(o.v), quelle: httpsUrl(o.q) };
+  return out.ziel || out.aufbau.length || out.zug.length ? out : null;
 }
 
 /** Einsatzkarte in kurzer Form für den Link: { k, r, s, f, a, v: [[Stufe, Text, Ziel, Minuten]], b: { Bereich: [Stufe, Text] } } oder 0. */
@@ -183,7 +208,7 @@ export function einsatzFromRow(o) {
 
 export function rowToGame(r) {
   const [id, title, playersMin, playersMax, durationMin, durationMax, ageMin, category, mechanics, competences, lent, bis, playersBest, year, bggId, img,
-    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources, einsatz, politik] = r;
+    publisher, description, pedagogy, weight, videoUrl, videoChannel, expansions, tags, realMinutes, explainMinutes, sources, einsatz, politik, anleitung] = r;
   return {
     id: String(id), title: String(title || ''), playersMin: playersMin || null, playersMax: playersMax || null,
     durationMin: durationMin || null, durationMax: durationMax || null, ageMin: ageMin || null,
@@ -201,6 +226,7 @@ export function rowToGame(r) {
     sources: Array.isArray(sources) ? sources.map(httpsUrl).filter(Boolean).slice(0, 6) : [],
     einsatz: einsatzFromRow(einsatz),
     politik: politikFromRow(politik),
+    anleitung: anleitungFromRow(anleitung),
   };
 }
 

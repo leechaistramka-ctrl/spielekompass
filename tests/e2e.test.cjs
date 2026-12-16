@@ -2160,6 +2160,27 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
     const [a, b, d] = await p.evaluate((x) => x.map((id) => window.__leeway.store.get('games', id)), ids);
     assert(b.title === 'Carcassonne' && b.anleitung.quelle.startsWith('https://www.hans-im-glueck.de'), 'Datei falsch übernommen: ' + JSON.stringify(b.anleitung));
     assert(a.anleitung.ziel === 'Eigenes Ziel' && d.anleitung.ziel === 'Meins', 'Eigene Kurzanleitung überschrieben');
+    // Gäste im Verleih-Link: Kurzanleitung zum Ausklappen und als PDF, ohne Anpassen; ohne Kurzanleitung kein Abschnitt
+    await p.evaluate(() => window.__leeway.store.create('games', { title: 'Ohne Anleitung', mechanics: [], competences: [], tags: [], cover: false, recognition: { status: 'done' } }));
+    const url = await p.evaluate(async () => (await (await import('./js/components/verleih.js')).buildShareLink(window.__leeway.store, { titel: 'Test' })).url);
+    const gp = await c.newPage();
+    await gp.goto(url);
+    await gp.waitForSelector('.guest-card');
+    await gp.click('.guest-card:has-text("Carcassonne")');
+    await gp.waitForSelector('dialog[open] [data-anleitung]');
+    assert(!(await gp.evaluate(() => document.querySelector('dialog[open] [data-anleitung]').open)), 'Kurzanleitung beim Gast nicht zugeklappt');
+    await gp.click('dialog[open] [data-anleitung] > summary');
+    const gtext = await gp.textContent('dialog[open] [data-anleitung]');
+    assert(gtext.includes('Gefolgsmann einsetzen') && gtext.includes('hans-im-glueck.de'), 'Kurzanleitung beim Gast unvollständig: ' + gtext);
+    assert(!(await gp.locator('dialog[open] [data-g="anleitung-edit"], dialog[open] [data-g="anleitung-make"]').count()), 'Gast kann Kurzanleitung ändern');
+    const [gdl] = await Promise.all([gp.waitForEvent('download'), gp.click('dialog[open] [data-g="anleitung-print"]')]);
+    assert(gdl.suggestedFilename() === 'Kurzanleitung Carcassonne.pdf', 'Gast-PDF falsch: ' + gdl.suggestedFilename());
+    await gp.click('dialog[open] [data-pager="next"]').catch(() => {});
+    const order = await gp.evaluate(() => [...document.querySelectorAll('.guest-card')].map((x) => x.textContent));
+    await gp.keyboard.press('Escape');
+    await gp.click('.guest-card:has-text("Ohne Anleitung")');
+    await gp.waitForSelector('dialog[open] .guest-detail');
+    assert(!(await gp.locator('dialog[open] [data-anleitung]').count()), 'Leerer Kurzanleitungs-Abschnitt beim Gast: ' + order.length);
     assert(p.errors.length === 0, 'Konsolenfehler: ' + p.errors.join(' | '));
     await c.close();
   });
@@ -2279,7 +2300,7 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       return { fullLen: full.length, kurzLen: kurz.length, descLen: back.description.length, ends: back.description.endsWith('…'), video: back.videoUrl, weight: back.weight,
         json: JSON.stringify(full), altDesc: alt.description, altExp: alt.expansions.length };
     });
-    assert(r.fullLen === 29 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
+    assert(r.fullLen === 30 && r.kurzLen === 16, 'Spalten falsch: ' + r.fullLen + '/' + r.kurzLen);
     assert(r.descLen <= 900 && r.ends, 'Beschreibung nicht gekürzt: ' + r.descLen);
     assert(r.video === '' && r.weight === null, 'Unsichere Werte durchgelassen');
     assert(!r.json.includes('GEHEIM'), 'Private Angaben in der Zeile');

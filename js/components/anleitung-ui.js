@@ -17,9 +17,11 @@ const block = (title, body) => (body ? `<div class="anleitung-block"><h3>${esc(t
  * Kurzanleitung als ausklappbarer Abschnitt (zugeklappt, ein Tipp öffnet sie).
  * Ohne Kurzanleitung: Knopf „Mit Claude erstellen“.
  */
-export function anleitungHTML(g) {
+export function anleitungHTML(g, { guest = false } = {}) {
   const a = g.anleitung || {};
   const has = hasAnleitung(g);
+  // Gäste sehen den Abschnitt nur, wenn es eine Kurzanleitung gibt, und können nur die PDF sichern.
+  if (guest && !has) return '';
   return `<details class="panel game-fold game-anleitung" aria-label="Kurzanleitung" data-anleitung>
     <summary><h2>Kurzanleitung</h2><span class="small muted">${esc(has ? 'Ziel, Aufbau, Zug, Spielende' : 'noch keine')}</span>${icon('chevron-down', 'fold-icon')}</summary>
     ${has ? `<div class="anleitung-body">
@@ -29,12 +31,13 @@ export function anleitungHTML(g) {
       ${block('Spielende und Wertung', a.ende ? `<p>${esc(a.ende)}</p>` : '')}
       ${block('Oft vergessen', steps(a.vergessen, 'ul'))}
       ${a.quelle ? `<p class="small anleitung-source"><a href="${esc(a.quelle)}" target="_blank" rel="noopener noreferrer">${icon('links')}<span>Offizielle Spielregel (${esc(hostOf(a.quelle))})</span></a></p>` : ''}
-      ${a.edited ? '' : '<p class="hint small">Von Claude zusammengefasst. Im Zweifel gilt die Spielregel.</p>'}
+      ${a.edited || guest ? '' : '<p class="hint small">Von Claude zusammengefasst. Im Zweifel gilt die Spielregel.</p>'}
+      ${guest ? '<p class="hint small">Kurzfassung zum Schnelleinstieg. Im Zweifel gilt die Spielregel in der Schachtel.</p>' : ''}
     </div>
     <div class="btn-row anleitung-actions">
       <button type="button" class="btn btn-ghost" data-g="anleitung-print">${icon('download')}<span>Als PDF sichern</span></button>
-      <button type="button" class="btn btn-quiet" data-g="anleitung-edit">${icon('edit')}<span>Anpassen</span></button>
-      <button type="button" class="btn btn-quiet" data-g="anleitung-make">${icon('sparkle')}<span>Neu erstellen</span></button>
+      ${guest ? '' : `<button type="button" class="btn btn-quiet" data-g="anleitung-edit">${icon('edit')}<span>Anpassen</span></button>
+      <button type="button" class="btn btn-quiet" data-g="anleitung-make">${icon('sparkle')}<span>Neu erstellen</span></button>`}
     </div>` : `<div class="btn-row anleitung-actions">
       <button type="button" class="btn btn-primary" data-g="anleitung-make">${icon('sparkle')}<span>Kurzanleitung mit Claude erstellen</span></button>
     </div>
