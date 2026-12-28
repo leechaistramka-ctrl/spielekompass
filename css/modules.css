@@ -1183,10 +1183,13 @@ button.unit-game { border: 0; width: 100%; text-align: left; font: inherit; curs
 }
 .az-bar[hidden] { display: none; }
 .az-bar button {
+  position: relative;
   flex: 1 1 0; min-height: 0; max-height: 26px; width: 100%;
   padding: 0; border: 0; background: none; cursor: pointer;
   font: 700 12px/1 var(--font-ui); color: var(--accent);
 }
+/* Unsichtbar breiter (44 px), damit der Finger den Buchstaben trifft und nicht das Spiel daneben */
+.az-bar button::before { content: ''; position: absolute; inset: 0 -3px 0 -13px; }
 .az-bar button.is-empty { color: var(--text-faint); font-weight: 400; }
 .az-bubble {
   position: fixed; z-index: 260; left: 50%; top: 45%; transform: translate(-50%, -50%);
