@@ -773,6 +773,16 @@ const data = (page) => page.evaluate(() => window.__leeway.store.state.collectio
       // Leerer Buchstabe (Y) springt zum nächsten vorhandenen (Z)
       const topZ = await jump('Y', 'Z');
       assert(topZ >= 0 && topZ < 40 || (await gp.evaluate(() => innerHeight + scrollY >= document.documentElement.scrollHeight - 2)), 'Y springt nicht zu Z');
+      // Safari verschluckt auf fest stehenden Elementen teils „pointerdown“ (WebKit-Fehler 257119): Leiste muss trotzdem springen
+      await gp.evaluate(() => {
+        window.__noPointer = (e) => e.stopImmediatePropagation();
+        window.addEventListener('pointerdown', window.__noPointer, true);
+      });
+      for (const l of ['B', 'M', 'D', 'K', 'H']) {
+        const top = await jump(l);
+        assert(top >= 0 && top < 40, `Ohne pointerdown springt „${l}“ nicht: ${top}`);
+      }
+      await gp.evaluate(() => window.removeEventListener('pointerdown', window.__noPointer, true));
       // Spiel öffnen, zurück → gleiche Stelle
       await jump('K');
       const kId = await gp.evaluate(() => document.querySelector('.game-card[data-az="K"]').dataset.id);

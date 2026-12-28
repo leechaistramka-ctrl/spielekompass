@@ -1,5 +1,8 @@
 # Änderungsprotokoll
 
+## 1.20.2 – 28.12.2026
+- **A–Z-Leiste** zuverlässiger: Nach ein paar Sprüngen reagierte sie auf iPhone und iPad teils nicht mehr. Safari meldet das Antippen fest stehender Leisten an manchen Stellen der Seite nicht vollständig; die Leiste hört jetzt auf mehrere Signale. Außerdem ist die Fläche zum Antippen breiter, und auch ein Tipp knapp daneben zählt
+
 ## 1.20.1 – 16.12.2026
 - Fehler behoben: „Als PDF sichern“ bei der Kurzanleitung tat in der installierten App auf iPhone und iPad nichts, weil der Druckdialog dort nicht aufgeht. Jetzt erzeugt die App selbst eine PDF-Datei „Kurzanleitung <Spiel>.pdf“ und öffnet das Teilen-Menü: dort „In Dateien sichern“, AirDrop oder „Drucken“ wählen. Am Computer wird die Datei heruntergeladen
 - **Gäste im Verleih-Link** sehen jetzt die Kurzanleitung zum Ausklappen und können sie als PDF sichern (ohne Anpassen). Spiele ohne Kurzanleitung zeigen keinen leeren Abschnitt. Bitte einmal „Link aktualisieren“ tippen

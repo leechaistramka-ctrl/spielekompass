@@ -120,29 +120,48 @@ function mountAzBar(root) {
   bubble.hidden = true;
   document.body.append(bar, bubble);
   let hideT = null;
-  const pick = (x, y) => {
-    const el = document.elementFromPoint(x, y)?.closest?.('[data-az-letter]');
-    if (!el || !bar.contains(el)) return;
-    const shown = azJump(el.dataset.azLetter);
+  const jump = (letter) => {
+    const shown = azJump(letter);
     if (!shown) return;
     bubble.textContent = shown;
     bubble.hidden = false;
     clearTimeout(hideT);
     hideT = setTimeout(() => { bubble.hidden = true; }, 700);
   };
+  // Buchstabe nur aus der Höhe berechnen (nicht über elementFromPoint), oberhalb und unterhalb zählt der äußerste.
+  const pick = (y) => {
+    const btns = bar.querySelectorAll('[data-az-letter]');
+    if (!btns.length) return;
+    const top = btns[0].getBoundingClientRect().top;
+    const height = btns[btns.length - 1].getBoundingClientRect().bottom - top;
+    const i = Math.floor(((y - top) / height) * btns.length);
+    jump(btns[Math.max(0, Math.min(btns.length - 1, i))].dataset.azLetter);
+  };
+  // Safari auf iPhone und iPad meldet „pointerdown“ auf fest stehenden Elementen an manchen Scrollpositionen
+  // nicht (WebKit-Fehler 257119), „click“ aber schon. Deshalb hört die Leiste auf drei Wege: Pointer, Touch
+  // und Klick. Kommen mehrere an, springt sie nur noch einmal an dieselbe Stelle.
   let dragging = false;
   bar.addEventListener('pointerdown', (e) => {
     dragging = true;
     try { bar.setPointerCapture(e.pointerId); } catch { /* ältere Browser */ }
     e.preventDefault();
-    pick(e.clientX, e.clientY);
+    pick(e.clientY);
   });
-  bar.addEventListener('pointermove', (e) => { if (dragging) pick(bar.getBoundingClientRect().left + bar.offsetWidth / 2, e.clientY); });
+  bar.addEventListener('pointermove', (e) => { if (dragging) pick(e.clientY); });
   const stop = () => { dragging = false; };
   bar.addEventListener('pointerup', stop);
   bar.addEventListener('pointercancel', stop);
-  // Tastatur: Klick auf einen Buchstaben (Enter/Leertaste) springt ebenfalls.
-  bar.addEventListener('click', (e) => { if (e.detail === 0) { const b = e.target.closest('[data-az-letter]'); if (b) azJump(b.dataset.azLetter); } });
+  bar.addEventListener('touchstart', (e) => { pick(e.touches[0].clientY); }, { passive: true });
+  bar.addEventListener('touchmove', (e) => {
+    if (e.cancelable) e.preventDefault(); // Seite darunter nicht mitscrollen
+    pick(e.touches[0].clientY);
+  }, { passive: false });
+  // Tastatur und Vorlesefunktion (detail 0) haben keine Fingerposition: dann zählt der Buchstabe selbst.
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-az-letter]');
+    if (e.detail === 0 && b) jump(b.dataset.azLetter);
+    else pick(e.clientY);
+  });
   const update = (list) => {
     const on = azActive(list.length);
     bar.hidden = !on;
